@@ -1,4 +1,4 @@
--- ChristmasTurtles miner. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.1. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3 = ...
 local t = assert(turtle, "Run on a mining turtle")
@@ -32,12 +32,14 @@ local function status()
   print("Slices complete",s.d,"Moves",s.steps)
   print("Position R/up/fwd",s.x,s.y,s.z,"Facing",s.face)
   print("Fuel",t.getFuelLevel(),"Home moves",cost())
+  if s.deposited then print("Deposited this job",s.deposited) end
   if s.reason then print(s.reason) end
   if s.pending then
     print("Uncertain action: "..s.pending.action)
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
+if cmd=="version" then print("Miner 1.1") return end
 if cmd=="status" then status() return end
 if cmd=="reset" and p1=="dock" then
   assert(s,"No saved job")
@@ -173,23 +175,58 @@ local function storage()
   s.dock=name
   return true
 end
+local function itemKey(item)
+  return item.name.."/"..(item.nbt or "")
+end
+local function manifest()
+  local counts={}
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item then
+      local key=itemKey(item)
+      counts[key]=(counts[key] or 0)+item.count
+    end
+  end
+  return counts
+end
 local function unload()
   assert(s.x==0 and s.y==0 and s.z==0 and cost()==0,"Dock position mismatch")
   if not storage() then turn(F); stop("Missing or changed chest behind dock") end
-  local kept,blocked=0,false
+  local kept,blocked,deposited=0,0,0
+  -- Rebuild the allowance on every retry, even after a partial transfer.
+  local allowance={}
+  for key,count in pairs(s.pack or {}) do allowance[key]=count end
   for k=1,16 do
     local item=t.getItemDetail(k)
-    if item and filler[item.name] and kept<3 then kept=kept+1
-    elseif item and not fuel[item.name] then
-      if not storage() then turn(F); stop("Chest removed") end
-      t.select(k)
-      t.drop()
-      if t.getItemCount(k)>0 then blocked=true end
+    if item then
+      local key=itemKey(item)
+      local keep=math.min(allowance[key] or 0,item.count)
+      allowance[key]=(allowance[key] or 0)-keep
+      -- An in-flight v1 job has no departure counts. Keep its old policy
+      -- until the next trip rather than dumping all supplies on upgrade.
+      if not s.pack then
+        if fuel[item.name] then keep=item.count
+        elseif filler[item.name] and kept<3 then kept=kept+1; keep=item.count end
+      end
+      local surplus=item.count-keep
+      if surplus>0 then
+        if not storage() then turn(F); stop("Chest removed") end
+        t.select(k)
+        t.drop(surplus)
+        local moved=item.count-t.getItemCount(k)
+        deposited=deposited+moved
+        if moved<surplus then
+          blocked=blocked+surplus-moved
+          print("Blocked",item.name,surplus-moved)
+        end
+      end
     end
   end
+  s.deposited=(s.deposited or 0)+deposited
+  print("Deposited",deposited,"Blocked",blocked)
   t.select(1)
   turn(F)
-  if blocked then stop("Chest full or filtered. Clear it, then miner resume") end
+  if blocked>0 then stop("Chest full or filtered. Clear it, then miner resume") end
 end
 local function fluid(b)
   return b.name=="minecraft:water" or b.name=="minecraft:lava"
@@ -316,6 +353,7 @@ while true do
     turn(F)
     if not ok then stop("Place input chest behind turtle, then miner resume") end
     if not space() then stop("Leave at least two empty slots") end
+    s.pack=manifest()
     if not ensureFuel(2*(s.d*stride+s.goal+1)+reserve) then
       stop("Need more fuel or a shorter route. Add coal, then miner resume")
     end
