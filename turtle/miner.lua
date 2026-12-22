@@ -1,6 +1,123 @@
--- ChristmasTurtles miner 1.6. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.7. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
+local trail="/ct-trail"
+local function drive()
+  local path
+  peripheral.find("drive",function(_,d)
+    local mount=d.getMountPath()
+    if mount then
+      assert(not path,"Use one mounted data disk")
+      path=fs.combine(mount,"ct-map.txt")
+    end
+    return false
+  end)
+  return path
+end
+local function canvas(screen,level)
+  if screen.setTextScale then screen.setTextScale(0.5) end
+  local w,h=screen.getSize()
+  assert(w>=13 and h>=6,"Use a larger monitor")
+  local cells={}
+  local last,oreCount,oreName
+  local function mark(p)
+    if not level or level==p.y then
+      local key=p.x..","..p.z
+      if p.kind=="*" then
+        oreCount=(oreCount or 0)+1
+        oreName=p.name
+      end
+      if not cells[key] or p.kind=="*" then cells[key]=p end
+    end
+    if p.kind~="*" then last=p end
+  end
+  local function draw()
+    if not last then return end
+    local function color(c)
+      if screen.isColor() then screen.setTextColor(c) end
+    end
+    local function write(x,y,str,c)
+      screen.setCursorPos(x,y)
+      color(c)
+      screen.write(str:sub(1,w-x+1))
+    end
+    screen.setBackgroundColor(colors.black)
+    screen.clear()
+    write(1,1,("Y%d %s  ores %d"):format(last.y,level and ("slice "..level) or "all",oreCount or 0),colors.cyan)
+    local rows=h-3
+    local left,right,top,bottom=last.a,last.a,last.b,last.b
+    if last.north then left,right,top,bottom=0,15,0,15 end
+    for _,p in pairs(cells) do
+      left,right=math.min(left,p.x),math.max(right,p.x)
+      top,bottom=math.min(top,p.z),math.max(bottom,p.z)
+    end
+    local scale=math.ceil(math.max((right-left+1)/w,(bottom-top+1)/rows))
+    left=left-math.floor((w*scale-right+left-1)/2)
+    top=top-math.floor((rows*scale-bottom+top-1)/2)
+    local function dot(x,z,g,c)
+      x,z=math.floor((x-left)/scale)+1,math.floor((z-top)/scale)+2
+      if x>=1 and x<=w and z>=2 and z<=h-2 then write(x,z,g,c) end
+    end
+    for _,g in ipairs({".","*"}) do
+      for _,p in pairs(cells) do
+        if p.kind==g then dot(p.x,p.z,g,g=="*" and colors.yellow or colors.lightGray) end
+      end
+    end
+    dot(last.a,last.b,"D",colors.lime)
+    if not level or level==last.y then dot(last.x,last.z,"T",colors.red) end
+    write(1,h-1,"T turtle D dock * ore . path",colors.white)
+    write(1,h,(last.north and "N" or "F").." up x"..scale.." "..(oreName or ""),colors.yellow)
+    color(colors.white)
+  end
+  return mark,draw
+end
+
+local function show(screen,level,header,data)
+  local a,b,north,x,y,z=header:match("^CT17 (%-?%d+) (%-?%d+) (%d) (%-?%d+) (%-?%d+) (%-?%d+)")
+  assert(a,"Not a miner map")
+  local mark,draw=canvas(screen,level)
+  for line in data:gmatch("[^\n]+") do
+    local u,v,w,name=line:match("^(%-?%d+) (%-?%d+) (%-?%d+) (.*)$")
+    if u then mark({x=tonumber(u),y=tonumber(v),z=tonumber(w),kind=name=="" and "." or "*",name=name}) end
+  end
+  mark({a=tonumber(a),b=tonumber(b),north=north=="1",x=tonumber(x),y=tonumber(y),z=tonumber(z),kind="."})
+  draw()
+end
+if cmd=="watch" or cmd=="display" then
+  local level=tonumber(p1)
+  assert(not p1 or level,"Optional argument is Y")
+  local last
+  local cache="/ct-last-map.txt"
+  local function poll()
+    local path=drive()
+    if not path or not fs.exists(path) then path=cache end
+    if not fs.exists(path) then return false end
+    assert(fs.getSize(path)<205000,"Map too large")
+    local f=assert(fs.open(path,"r"))
+    local header=f.readLine()
+    if header and header~=last then
+      local data=f.readAll() or ""
+      f.close()
+      assert(data:sub(-4)=="END\n","Incomplete map")
+      show(peripheral.find("monitor") or term.current(),level,header,data)
+      if path~=cache and fs.getFreeSpace("/")>#data+4096 then
+        local copy=assert(fs.open(cache,"w"))
+        copy.writeLine(header)
+        copy.write(data)
+        copy.close()
+      end
+      last=header
+    else f.close() end
+    return true
+  end
+  if cmd=="display" then assert(poll(),"Insert map disk"); return end
+  print("Waiting for miner disk")
+  while true do
+    local ok,err=pcall(poll)
+    if not ok then print(err) end
+    sleep(3)
+  end
+end
 local t = assert(turtle, "Run on a mining turtle")
 local files = {"/ct-miner-a", "/ct-miner-b"}
 local reserve = 16
@@ -40,7 +157,7 @@ local function save()
   f.close()
 end
 local function stop(msg) error(msg,0) end
-local function cost() return s.a+s.i end
+local function cost() return s.a+s.i+(s.vein and #s.vein.stack or 0) end
 local function status()
   if not s then print("No job") return end
   print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
@@ -60,7 +177,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.6") return end
+if cmd=="version" then print("Miner 1.7") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -114,6 +231,125 @@ local function layout(c)
   end
 end
 layout(s and s.chunk)
+local function point(x,y,z,name)
+  local c=s.chunk
+  local a,b=0,0
+  if c then
+    a,b=c.x%16,c.z%16
+    x,z=world(c,x,z)
+    x,z=x-c.x+a,z-c.z+b
+  else z=-z end
+  return {x=x,y=dockY+y,z=z,a=a,b=b,north=c~=nil,kind=name and "*" or ".",
+          name=name}
+end
+local function snapshot()
+  local p=point(s.x,s.y,s.z)
+  local header=("CT17 %d %d %d %d %d %d %d %d"):format(p.a,p.b,p.north and 1 or 0,p.x,p.y,p.z,os.getComputerID(),s.seq)
+  local f=fs.open(trail,"r")
+  local data=""
+  if f then data=f.readAll() or ""; f.close() end
+  return header,data
+end
+local function export()
+  local path=assert(drive(),"Insert floppy in attached drive")
+  local header,data=snapshot()
+  local temp=path..".tmp"
+  if fs.exists(temp) then fs.delete(temp) end
+  assert(fs.getFreeSpace(fs.getDir(path))>#header+#data+1024,"Not enough floppy space")
+  local f=assert(fs.open(temp,"w"))
+  f.writeLine(header)
+  f.write(data)
+  f.writeLine("END")
+  f.close()
+  if fs.exists(path) then fs.delete(path) end
+  fs.move(temp,path)
+  print("Map written",path)
+end
+local function atDock()
+  if not peripheral then return end
+  if s.auto then
+    local ok,msg=pcall(export)
+    if not ok then print("Map retained locally",msg) end
+  end
+  local monitor=peripheral.find("monitor")
+  if monitor then show(monitor,nil,snapshot()) end
+end
+local full,seen=false,nil
+local function logPoint(x,y,z,name)
+  local p=point(x,y,z,name)
+  local line=("%d %d %d %s"):format(p.x,p.y,p.z,name or "")
+  if not seen then
+    seen={}
+    local f=fs.open(trail,"r")
+    if f then
+      while true do
+        local l=f.readLine()
+        if not l then break end
+        seen[l]=true
+      end
+      f.close()
+    end
+  end
+  if seen[line] then return end
+  if fs.getFreeSpace("/")<65536 or (fs.exists(trail) and fs.getSize(trail)>196608) then
+    full=true
+    print("Trail full. Export and use miner map clear")
+    return
+  end
+  local f=assert(fs.open(trail,"a"))
+  f.writeLine(line)
+  f.close()
+  seen[line]=true
+end
+local function record(...)
+  if not full and fs.getFreeSpace then
+    local ok,why=pcall(logPoint,...)
+    if not ok then full=true; print("Trail error",why) end
+  end
+end
+if cmd=="map" then
+  assert(s,"No trail yet")
+  if p1=="clear" then
+    assert(idle(),"Finish job first")
+    if fs.exists(trail) then fs.delete(trail) end
+    save()
+    print("Trail cleared")
+  else show(peripheral.find("monitor") or term.current(),p1 and level(p1),snapshot()) end
+  return
+end
+if cmd=="export" then
+  assert(s,"No trail yet")
+  if not p1 then export()
+  else
+    assert(p1=="on" or p1=="off","miner export [on|off]")
+    s.auto=p1=="on"
+    save()
+    print("Dock export",p1)
+  end
+  return
+end
+if cmd=="ore" then
+  if p1 and p1~="status" then
+    routeState()
+    local o=s.ore or {rules={},limit=64}
+    if p1=="on" or p1=="off" then
+      assert(p1=="off" or s.chunk,"Configure chunk stairs first")
+      o.on=p1=="on"
+    elseif p1=="limit" then o.limit=number(p2,64)
+    elseif p1=="allow" or p1=="ignore" or p1=="default" then
+      assert(p2 and p2:match("^[%w_.%-]+:[%w_./%-]+$"),"Use namespace:block")
+      o.rules[p2]=p1~="default" and p1 or nil
+    else stop("miner ore on|off|limit N|allow|ignore|default ID") end
+    s.ore=o
+    save()
+  end
+  local o=s and s.ore or {}
+  print("Veins",o.on and "on" or "off","Limit",o.limit or 64)
+  for id,v in pairs(o.rules or {}) do print(v,id) end
+  print("Extra ore blocks",o.mined or 0)
+  return
+end
+
 if cmd=="chunk" then
   if not p1 or p1=="plan" then
     local c=s and s.chunk
@@ -148,6 +384,7 @@ if cmd=="chunk" then
   s=nil
   routeState()
   s.seq,s.chunk=seq,c
+  if fs.exists(trail) then fs.delete(trail) end
   save()
   print(c and "Chunk stairs enabled" or "Straight stairs enabled")
   return
@@ -231,13 +468,16 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts,chunk=s.chunk}
+     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
 if not ({stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner chunk X Y Z facing | chunk plan N")
+  print("miner ore on|off|status|limit N")
+  print("miner map [Y] | export [on|off]")
+  print("miner watch [Y] | display [Y]")
   print("miner stairs <steps>")
   print("miner raise [steps] - raise old ceilings")
   print("miner dock <Y> | miner route | miner test")
@@ -254,7 +494,7 @@ if s and s.pending then
   stop("Return manually, face dig, then miner reset dock")
 end
 if cmd=="cancel" then
-  assert(s and cost()==0 and s.face==0,"Cancel only at dock facing forward")
+  assert(s and not s.vein and cost()==0 and s.face==0,"Cancel only at dock facing forward")
   s.mode="cancelled"; s.reason=nil; save()
   print("Cancelled at dock")
   return
@@ -287,7 +527,7 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
     if not raising then depth=len end
   end
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
-     chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
+     ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
@@ -343,16 +583,21 @@ end
 
 -- Journal every turn and translation. A crash between the two writes
 -- makes the position ambiguous, so never automatically replay that move.
-local function act(action,x,y,z,face,a,i)
+local function act(action,x,y,z,face,a,i,branch)
   s.pending={action=action,x=x,y=y,z=z,face=face}
   save()
   local ok,err=t[action]()
   if ok then
     s.x,s.y,s.z,s.face=x,y,z,face
+    if branch then
+      local stack=s.vein.stack
+      if branch==-1 then table.remove(stack) else stack[#stack+1]=branch end
+    end
     if a then s.a,s.i,s.steps=a,i,s.steps+1 end
   end
   s.pending=nil
   save()
+  if ok and a then record(x,y,z) end
   return ok,err
 end
 local function turn(dir)
@@ -488,8 +733,7 @@ local function inspect(dir)
   turn(dir)
   return t["inspect"..(suffix[dir] or "")]()
 end
-local function patch(dir)
-  local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+local function passage(x,y,z)
   if inside(x,y,z) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
   if s.chunk then
     -- Keep the former straight exit open at the first bend.
@@ -501,7 +745,109 @@ local function patch(dir)
     if f>0 and f<=cut.len and r>=0 and r<cut.w
         and y>=-cut.depth and y<cut.h-cut.depth then return true end
   end
+  return false
+end
+local function ore(b)
+  if protected(b) or fluid(b) or falling(b) or filler[b.name] then return false end
+  local rule=s.ore and s.ore.rules[b.name]
+  if rule then return rule=="allow" end
+  local id=b.name:match(":(.+)$") or ""
+  if id:match("_ore$") or id:match("^ore_") or id:match("^deepslate_ore_")
+      or id=="ancient_debris" then return true end
+  for tag,enabled in pairs(b.tags or {}) do
+    if enabled and (tag:match("^c:ores/?$") or tag:match("^c:ores/")
+       or tag:match("^forge:ores/?$") or tag:match("^forge:ores/")) then return true end
+  end
+  return false
+end
+local function allowed(x,y,z)
+  if passage(x,y,z) or y+dockY< -64 or y+dockY>319 then return false end
+  if x==0 and z==-1 and y==0 then return false end
+  local c=s.chunk
+  local a,b=world(c,x,z)
+  return math.floor(a/16)==math.floor(c.x/16) and math.floor(b/16)==math.floor(c.z/16)
+end
+local function veinMove(dir,back)
+  local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+  local tail=suffix[dir] or ""
+  local action=dir==U and "up" or dir==D and "down" or "forward"
+  for n=1,64 do
+    local ok,b=inspect(dir)
+    if ok and not fluid(b) then
+      if not back or not falling(b) or not t["dig"..tail]() then return false end
+      sleep(0.45)
+    elseif ok and not back then return false
+    elseif act(action,x,y,z,s.face,s.a,s.i,back and -1 or dir) then return true
+    elseif n>=5 then return false
+    else sleep(0.35) end
+  end
+  return false
+end
+local function retreat()
+  local v=s.vein
+  local dir=opposite[v.stack[#v.stack]]
+  if not ensureFuel(cost()) or not veinMove(dir,true) then
+    stop("Vein return blocked. Clear route or add fuel, then miner resume")
+  end
+end
+local function finishVein()
+  local v=s.vein
+  while #v.stack>0 do retreat() end
+  assert(s.x==v.x and s.y==v.y and s.z==v.z,"Vein exit mismatch")
+  turn(v.face)
+  s.vein=nil
+  save()
+end
+local function explore(dir,block)
+  if cmd=="home" then return end
+  local o=s.ore
+  if not o or not o.on or not ore(block) or not space() then return end
+  local supply=false
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item and filler[item.name] then supply=true; break end
+  end
+  if not supply then return end
+  local v={stack={},x=s.x,y=s.y,z=s.z,face=s.face}
+  local count=0
+  -- A frame holds the next face to try. Only the physical path is needed
+  -- on disk, as recovery always unwinds the branch before mining again.
+  local frames={dir}
+  while #frames>0 and count<o.limit and space() do
+    local n=#frames
+    local d=frames[n]
+    if d>5 then
+      if n>1 then retreat() end
+      frames[n]=nil
+    else
+      frames[n]=n==1 and 6 or d+1
+      local x,y,z=s.x+dx[d],s.y+dy[d],s.z+dz[d]
+      if math.abs(v.x-x)+math.abs(v.y-y)+math.abs(v.z-z)<=12 and allowed(x,y,z) then
+        local ok,b=inspect(d)
+        if ok and b.name==block.name and ore(b) then
+          if not ensureFuel(cost()+reserve+2) then break end
+          if not s.vein then s.vein=v; save() end
+          if t["dig"..(suffix[d] or "")]() then
+            count=count+1
+            o.mined=(o.mined or 0)+1
+            record(x,y,z,b.name)
+            if veinMove(d,false) then frames[n+1]=0 end
+          end
+        end
+      end
+    end
+  end
+  if s.vein then finishVein() end
+  if count>0 then print("Vein",block.name,count) end
+end
+local function patch(dir)
+  local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+  if passage(x,y,z) then return true end
   local ok,b=inspect(dir)
+  if ok and s.ore and s.ore.on and ore(b) then
+    explore(dir,b)
+    ok,b=inspect(dir)
+  end
   -- Gravel resting on the turtle can fall into the new passage when it
   -- leaves. Clear only falling blocks above the roof, never solid rock.
   if dir==U then
@@ -574,6 +920,7 @@ local function step(dir,a,i,returning)
       if not returning and not space() then return false,"unload" end
       local ok,err=t["dig"..tail]()
       if not ok then return false,err or "Dig failed" end
+      if ore(b) then record(x,y,z,b.name) end
       if falling(b) then sleep(0.45) end
     else
       local ok,err=act(action,x,y,z,s.face,a,i)
@@ -611,6 +958,10 @@ local function recall(reason)
 end
 local function must(ok,err)
   if not ok then status(); stop(err..". Fix obstruction/supplies, then miner resume") end
+end
+if s.vein then
+  finishVein()
+  if cmd=="home" then must(seal()) end
 end
 if cmd=="home" and s.mode~="unload" then recall("Manual recall") end
 while true do
@@ -679,11 +1030,13 @@ while true do
       turn(F)
       if not ok then stop("Check dock chest, then miner resume") end
       s.mode="done"; save()
+      pcall(atDock)
       if s.reason=="Complete" then print("Route OK. Back at dock.")
       else print("Route test failed:",s.reason) end
       return
     end
     unload()
+    pcall(atDock)
     if s.d==s.len and not s.nextTunnel and s.reason=="Complete" then
       s.mode="done"; save(); status(); return
     end
