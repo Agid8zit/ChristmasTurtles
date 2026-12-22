@@ -1,4 +1,4 @@
--- ChristmasTurtles sorter v2. Run "sorter setup" for the four-chest preset.
+-- ChristmasTurtles sorter v3. Existing v2 routes work without running setup.
 local cmd, name = ...
 local args = {...}
 local config = "/sorter.cfg"
@@ -23,6 +23,8 @@ if fs.exists(config) then
 elseif fs.exists(config .. ".tmp") then
   error("Check sorter.cfg.tmp before continuing")
 end
+cfg.taught = cfg.taught or {}
+assert(type(cfg.taught)=="table", "Invalid sorter dictionary")
 
 local function inventory(n)
   local p = peripheral.wrap(n)
@@ -85,11 +87,23 @@ local categories = {
    tags="c:stones c:cobblestones c:gravels c:sands c:sandstone c:netherracks c:end_stones c:obsidians minecraft:stone_crafting_materials minecraft:stone_tool_materials minecraft:dirt minecraft:sand minecraft:terracotta minecraft:base_stone_overworld minecraft:base_stone_nether",
    items="minecraft:stone minecraft:cobblestone minecraft:cobbled_deepslate minecraft:deepslate minecraft:tuff minecraft:calcite minecraft:andesite minecraft:granite minecraft:diorite minecraft:dirt minecraft:gravel minecraft:sand minecraft:red_sand minecraft:clay minecraft:clay_ball minecraft:netherrack minecraft:basalt minecraft:blackstone minecraft:end_stone minecraft:dripstone_block minecraft:pointed_dripstone minecraft:obsidian create:asurine create:crimsite create:ochrum create:veridium create:limestone create:scoria create:scorchia"}
 }
-local validCategory = {}
-for _, group in ipairs(categories) do validCategory[group.rule] = true end
+-- Narrow groups are opt-in. Existing broad routes still work when a
+-- specific output has not been assigned.
+local groups = {
+  {rule="@mobdrops", tags="", items="minecraft:rotten_flesh minecraft:bone minecraft:string minecraft:spider_eye minecraft:gunpowder minecraft:ender_pearl minecraft:slime_ball minecraft:blaze_rod minecraft:phantom_membrane"},
+  {rule="@wood", tags="minecraft:logs minecraft:planks c:stripped_logs c:stripped_woods", items="minecraft:stick"},
+  {rule="@agriculture", tags="minecraft:saplings minecraft:leaves minecraft:flowers c:seeds c:crops", items="minecraft:bamboo minecraft:sugar_cane minecraft:cactus"},
+  {rule="@food", tags="c:foods", items="minecraft:bread minecraft:apple minecraft:cooked_beef"},
+  {rule="@utilities", tags="c:chests c:barrels", items="minecraft:bowl minecraft:chest minecraft:torch minecraft:soul_torch minecraft:bucket minecraft:barrel"},
+  {rule="@construction", tags="c:glass_blocks c:glass_panes minecraft:stairs minecraft:slabs minecraft:walls", items="minecraft:glass minecraft:glass_pane minecraft:bricks"},
+  {rule="@ores", tags="c:ores c:raw_materials create:crushed_raw_materials", items="minecraft:ancient_debris"},
+  {rule="@metals", tags="c:ingots c:nuggets c:plates", items=""},
+  {rule="@soil", tags="c:gravels c:sands minecraft:dirt minecraft:sand", items="minecraft:dirt minecraft:gravel minecraft:clay minecraft:clay_ball"},
+  {rule="@geology", tags="c:stones c:cobblestones minecraft:base_stone_overworld minecraft:base_stone_nether", items="minecraft:stone minecraft:deepslate minecraft:cobblestone minecraft:cobbled_deepslate"}
+}
 
-local function classify(item)
-  for _, group in ipairs(categories) do
+local function classify(item, definitions)
+  for _, group in ipairs(definitions) do
     for id in group.items:gmatch("%S+") do
       if item.name == id then return group.rule end
     end
@@ -101,6 +115,45 @@ local function classify(item)
       end
     end
   end
+end
+
+local function groupName(s)
+  return s and s:match("^@[a-z][a-z0-9_%-]*$")
+end
+
+local function dictionary()
+  if cmd=="taught" then
+    local lines={}
+    for id, group in pairs(cfg.taught) do
+      lines[#lines+1]=id.." -> "..group
+    end
+    table.sort(lines)
+    textutils.pagedPrint(#lines>0 and table.concat(lines,"\n") or "No taught items")
+    return
+  end
+  assert(name and name:match("^[a-z0-9_.-]+:[a-z0-9_./-]+$"), "Expected mod:item_id")
+  if cmd=="forget" then
+    assert(not args[3] and cfg.taught[name], "Usage: sorter forget <taught item>")
+    cfg.taught[name]=nil
+    print(name.." -> automatic")
+  else
+    local group=args[3]
+    assert(groupName(group) and not args[4], "Usage: sorter teach mod:item @group")
+    cfg.taught[name]=group
+    print(name.." -> "..group)
+    local assigned, wildcard=false,false
+    for _, out in ipairs(cfg.outputs) do
+      for _, rule in ipairs(out.rules) do
+        if rule==group then assigned=true end
+        if rule=="*" then wildcard=true end
+      end
+    end
+    if not assigned then
+      print("No output for "..group)
+      print(wildcard and "Using * until assigned." or "Items will stay in place.")
+    end
+  end
+  write(config,cfg)
 end
 
 local function configure()
@@ -130,7 +183,7 @@ local function configure()
       local rules = {}
       for i=3,#args do
         local r = args[i]
-        assert(validCategory[r] or r=="*" or r:match("^#?[%w_.-]+:[%w_./-]+$")
+        assert(groupName(r) or r=="*" or r:match("^#?[%w_.-]+:[%w_./-]+$")
           or r:match("^[%w_.-]+:%*$"), "Invalid rule: " .. r)
         table.insert(rules, r)
       end
@@ -151,14 +204,20 @@ end
 local function destinations(item)
   local best, result = 0, {}
   local namespace = item.name:match("^[^:]+:") .. "*"
-  local category = classify(item)
+  local taught = cfg.taught[item.name]
+  local category = classify(item,categories)
+  local narrow = classify(item,groups)
   for _, out in ipairs(cfg.outputs) do
     local score = 0
     for _, r in ipairs(out.rules) do
-      if r == item.name then score = 5
+      if taught then
+        if r==taught then score=7
+        elseif r=="*" then score=math.max(score,1) end
+      elseif r == item.name then score = 6
       elseif r:sub(1,1)=="#" and (item.tags or {})[r:sub(2)] then
-        score = math.max(score, 4)
-      elseif r == namespace then score = math.max(score, 3)
+        score = math.max(score, 5)
+      elseif r == namespace then score = math.max(score, 4)
+      elseif r == narrow then score = math.max(score, 3)
       elseif r == category then score = math.max(score, 2)
       elseif r == "*" then score = math.max(score, 1) end
     end
@@ -168,12 +227,22 @@ local function destinations(item)
   return result
 end
 
-local function pass(preview)
+local function pass(preview, reorg)
   local moved, remaining, errors = 0, 0, 0
+  local planned, unmatched = 0, 0
   local report = {}
-  for _, n in ipairs(cfg.inputs) do
+  local sources = cfg.inputs
+  if reorg then
+    sources = {}
+    for _, out in ipairs(cfg.outputs) do
+      local p = inventory(out.name)
+      assert(p and p.pushItems and p.getItemDetail, "Check output: "..out.name)
+      sources[#sources+1] = out.name
+    end
+  end
+  for _, n in ipairs(sources) do
     local ok, err = pcall(function()
-      local src = assert(inventory(n), "Input disconnected")
+      local src = assert(inventory(n), "Source disconnected")
       local slots = {}
       for slot in pairs(src.list()) do table.insert(slots, slot) end
       table.sort(slots)
@@ -182,7 +251,16 @@ local function pass(preview)
         if item then
           local targets = destinations(item)
           local left = item.count
-          if preview then
+          local correct = false
+          for _, target in ipairs(targets) do
+            if target==n then correct=true end
+          end
+          if reorg and correct then
+            -- Leave every valid overflow partner alone.
+          elseif reorg and #targets==0 then
+            unmatched = unmatched + left
+          elseif preview then
+            planned = planned + left
             report[#report+1] = n .. "[" .. slot .. "] " .. item.name .. " x" .. left
             report[#report+1] = " -> " .. (#targets>0 and table.concat(targets, ", ") or "unmatched")
           else
@@ -208,13 +286,41 @@ local function pass(preview)
   end
   if preview then
     if #report>0 then textutils.pagedPrint(table.concat(report,"\n"))
-    elseif errors==0 then print("Inputs empty") end
+    elseif errors==0 and not reorg then print("Inputs empty") end
+    if reorg then print("Proposed",planned,"Errors",errors) end
   else print("Moved", moved, "Left", remaining, "Errors", errors) end
+  if reorg and unmatched>0 then print("Unmatched left in place:",unmatched) end
+  if reorg and not preview and remaining>0 then
+    print("Check space and filters, then preview again.")
+  end
+  return moved, remaining, errors
+end
+
+local function reorganize()
+  assert(not args[3] and (not name or name=="preview" or name=="apply"),
+    "Usage: sorter reorg [preview|apply]")
+  check()
+  assert(#cfg.outputs>0, "Configure outputs first")
+  if name~="apply" then
+    print("Storage preview. No items moved.")
+    local _,_,errors = pass(true,true)
+    if errors==0 then print("To move: sorter reorg apply") end
+    return
+  end
+  -- A later transfer may free a slot that was full earlier. Bounded
+  -- retries only while making progress, without staging in the input.
+  local total=0
+  for i=1,#cfg.outputs do
+    local moved,left,errors = pass(false,true)
+    total=total+moved
+    if errors>0 or left==0 or moved==0 then break end
+  end
+  print("Reorg moved in total:",total)
 end
 
 local function setup()
   local saved = cfg
-  cfg = {inputs={}, outputs={}, trigger=saved.trigger}
+  cfg = {inputs={}, outputs={}, trigger=saved.trigger, taught=saved.taught}
   local reserved = {}
   for i,rule in ipairs({"@rocks","@minerals","@organic","*"}) do
     local target = "minecraft:chest_" .. (i-1)
@@ -262,6 +368,8 @@ end
 if cmd=="scan" then scan()
 elseif cmd=="setup" then setup()
 elseif cmd=="show" then show()
+elseif cmd=="teach" or cmd=="forget" or cmd=="taught" then dictionary()
+elseif cmd=="reorg" then reorganize()
 elseif cmd=="input" or cmd=="output" or cmd=="remove" or cmd=="trigger" then configure()
 elseif cmd=="preview" or cmd=="once" or cmd=="run" then
   check()
@@ -290,7 +398,10 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end)
 else
-  print("Sorter v2: sorter setup [wired input]")
+  print("Sorter v3: sorter setup [wired input]")
+  print("sorter teach mod:item @group")
+  print("sorter forget mod:item | sorter taught")
+  print("sorter reorg [preview|apply]")
   print("sorter scan | show | preview | once | run")
   print("sorter input <name>")
   print("sorter output <name> <rules...>")
@@ -298,4 +409,7 @@ else
   print("sorter trigger <side> (default back)")
   print("Rules: minecraft:stone #c:ores create:* *")
   print("Groups: @rocks @minerals @organic")
+  print("@mobdrops @wood @agriculture @food")
+  print("@utilities @construction @ores @metals")
+  print("@soil @geology or your own @group")
 end
