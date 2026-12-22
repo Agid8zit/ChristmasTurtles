@@ -2,6 +2,41 @@
 
 CC: Tweaked Lua source for one central computer and one main turtle.
 
+## Mining turtle
+
+Run this at the **turtle's** CraftOS prompt.
+
+~~~text
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/miner.lua miner.lua
+~~~
+
+Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barrel one block directly **behind** the turtle at the same height. Face the turtle into the work area. Put coal or charcoal and cobblestone or cobbled deepslate in its inventory. Keep at least two slots empty. A first test with 8 coal, one stack of stone filler and three steps is enough to check the layout. Stay nearby and check the area for builds and protected blocks.
+
+| Command | What it does |
+|---|---|
+| `miner stairs 3` | Cuts a one-wide descending staircase with three clear cells per column. Each step goes one forward and one down. It returns to the starting block, unloads and faces forward. |
+| `miner tunnel 3 3 20` | Cuts 3 wide × 3 high × 20 forward. Width extends right, height extends up and the first slice is one block ahead. The starting block is outside the cut. |
+| `miner status` | Shows phase, completed slices, successful moves, estimated position relative to the dock, heading (0 forward, 1 right, 2 back, 3 left), fuel and return moves. |
+| `miner resume` | Continues a paused job after refilling supplies, freeing storage or resolving an obstruction. A job that stopped while returning finishes the return first. |
+| `miner home` | Recalls a stopped job using its saved path. A running program owns the terminal. This command is not a wireless interrupt. |
+| `miner cancel` | Discards an unfinished job when back at the dock and facing the original direction. |
+
+**Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
+
+### What gets sealed
+
+The turtle checks the outer floor, side walls and ceiling of the current passage. It patches air, water and lava there with cobblestone or cobbled deepslate. An in-bounds check prevents plugging any planned walkway cell. Neither end gets a cap. A completely exposed stair column costs eight filler blocks. An exposed rectangular slice costs twice the sum of width and height. The miner does not waterproof the open ends, replace waterlogged solids or guarantee a dry passage around flowing liquids.
+
+The miner digs repeated gravel or sand in the way and clears loose falling material immediately above the roof before it can fall back in. That roof check can reach loose blocks above the nominal height. A blocked movement is retried without attacking entities. Bedrock, turtles and several common storage blocks stop the cut. These checks cannot identify every modded machine or player build. Keep all valuables outside the work area.
+
+### Return, unloading and recovery
+
+The miner records the path through a partially finished slice and uses a shorter lane through completed slices. Each outward move must leave enough fuel for the recorded route home plus 16 moves. It uses only coal, charcoal and coal blocks, checking each fuel with the turtle API. It retains these fuels and up to three stacks of patching stone when unloading. It never draws from the deposit chest. Keep the chest's output face accessible and leave room for spoils.
+
+When inventory runs low on space, the turtle unloads, goes back to the same work position and continues. A full chest, shortage, repeated stalls or a blocked return can require manual intervention. Sorting is separate. The turtle deposits into the input chest without sending redstone. A fuel reserve cannot keep chunks loaded or bypass a blocked path.
+
+**Recovery without GPS.** Keep the route and dock unchanged and loaded. Checkpoints alternate between `/ct-miner-a` and `/ct-miner-b`. Use a labeled turtle. The program never starts digging automatically on boot. If interrupted during a turn or move, it refuses to guess its pose. Check `miner status`. If uncertain, manually return the turtle to the original dock with the original heading, run `miner reset dock` and type `RESET` to discard the job. The reset command cannot verify real-world coordinates. Do not use it in the mine.
+
 ## Redstone chest sorter
 
 Download [sorter.lua](central/sorter.lua) at the central computer's CraftOS prompt. This requires CC HTTP access to raw.githubusercontent.com. Run the command from the directory where you want to keep the program.
