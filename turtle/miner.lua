@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.7.1. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.8. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -164,6 +164,7 @@ local function status()
   print("Slices complete",s.d,"Moves",s.steps)
   print("Position R/up/fwd",s.x,s.y,s.z,"Facing",s.face)
   print("Estimated Y",dockY+s.y,"Built steps",s.routeDepth)
+  if s.other then print("Branch",s.left and "left" or "right","Other steps",s.other.built) end
   if s.target then print("Selected Y",dockY-s.target) end
   if s.nextTunnel then
     local job=s.nextTunnel
@@ -177,7 +178,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.7.1") return end
+if cmd=="version" then print("Miner 1.8") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -231,6 +232,56 @@ local function layout(c)
   end
 end
 layout(s and s.chunk)
+local original,companion,fork=path
+local function branches()
+  assert(s and s.chunk,"Requires chunk stairs")
+  fork=1
+  while original[fork+1].dir==F do fork=fork+1 end
+  assert(original[fork+1].dir==R,"Original stairs already turn left")
+  companion={}
+  for k=0,fork do companion[k]=original[k] end
+  -- The outer loop spans 13 moves per side. After the first left
+  -- turn, move in two blocks to keep a wall between the two loops.
+  local right=0
+  while original[fork+right+1].dir==R do right=right+1 end
+  local lo,hi=right-11,right-2
+  assert(lo<0 and hi>=0,"Dock too close to side for inner staircase")
+  local x,z,dir=0,fork,L
+  for k=fork+1,384 do
+    if (dir==L and x==lo) or (dir==B and z==fork-11)
+       or (dir==R and x==hi) or (dir==F and z==fork-2) then
+      dir=(dir+3)%4
+    end
+    x,z=x+dx[dir],z+dz[dir]
+    companion[k]={x=x,z=z,dir=dir}
+  end
+end
+if s and s.other then
+  branches()
+  if s.left then path=companion end
+end
+if cmd=="branch" then
+  assert(s and s.chunk,"Requires chunk stairs")
+  if p1 and p1~="show" then
+    assert(p1=="left" or p1=="right","miner branch left|right|show")
+    routeState()
+    if not s.other then
+      branches()
+      assert(s.routeDepth>=fork,"Finish the shared steps first")
+      s.other={built=fork}
+    end
+    local left=p1=="left"
+    if left~=(s.left==true) then
+      s.routeDepth,s.other.built=s.other.built,s.routeDepth
+      s.target,s.other.target=s.other.target,s.target
+      s.left=left
+    end
+    save()
+  end
+  print("Selected",s.left and "left" or "right","Steps",s.routeDepth)
+  if s.other then print("Other steps",s.other.built,"Shared",fork) end
+  return
+end
 local function point(x,y,z,name)
   local c=s.chunk
   local a,b=0,0
@@ -356,7 +407,14 @@ if cmd=="chunk" then
     if not c then print("Straight. Use miner chunk X Y Z west") return end
     print("Dock",c.x,dockY,c.z,c.face)
     print("Chunk",math.floor(c.x/16),math.floor(c.z/16))
-    local n=p1=="plan" and number(p2,dockY+64) or s.routeDepth
+    local n=s.routeDepth
+    if p1=="plan" then
+      if p2=="match" then
+        assert(s.other,"Select a branch first")
+        n=s.other.built
+      else n=number(p2,dockY+64) end
+    end
+    if s.other then print("Branch",s.left and "left" or "right") end
     for k=1,n do
       local q=path[k]
       if k==1 or q.dir~=path[k-1].dir then
@@ -454,7 +512,13 @@ if cmd=="route" then
     assert(not s.chunk or p1=="clear","Chunk steps are tracked automatically")
     s.routeDepth=p1=="clear" and 0 or number(p1,384)
     s.target,s.routeDock=nil,nil
-    if p1=="clear" then s.cuts={} end
+    if p1=="clear" then
+      if s.other then
+        for key,cut in pairs(s.cuts or {}) do
+          if (cut.left==true)==(s.left==true) and cut.depth>fork then s.cuts[key]=nil end
+        end
+      else s.cuts={} end
+    end
     save()
     describe(s.routeDepth)
     return
@@ -468,7 +532,7 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto}
+     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other}
   save()
   print("Job cleared. Start again from dock.")
   return
@@ -479,6 +543,7 @@ if not ({stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home
   print("miner map [Y] | export [on|off]")
   print("miner watch [Y] | display [Y]")
   print("miner stairs <steps>")
+  print("miner branch left|right | stairs match")
   print("miner raise [steps] - raise old ceilings")
   print("miner dock <Y> | miner route | miner test")
   print("miner route y|depth <value> [W H L]")
@@ -513,6 +578,10 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
     cmd="stairs"
   end
   local stairs=cmd=="stairs"
+  if stairs and p1=="match" then
+    assert(s and s.other,"Select a branch first")
+    p1=s.other.built
+  end
   local w=(stairs or cmd=="test") and 1 or number(p1,128)
   local h=stairs and stairHeight or cmd=="test" and 1 or number(p2,128)
   local len=cmd=="test" and 0 or number(stairs and p1 or p3,stairs and 384 or 10000)
@@ -529,6 +598,7 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
+     left=s and s.left,other=s and s.other,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
   save()
@@ -562,14 +632,15 @@ local function plan()
   end
 end
 plan()
-local function along(x,z,d)
-  local q=path[d]
+local function along(x,z,d,routePath)
+  local q=(routePath or path)[d]
   x,z=x-q.x,z-q.z
   return x*dz[q.dir]-z*dx[q.dir],x*dx[q.dir]+z*dz[q.dir]
 end
-local function stairCell(x,y,z,n,h)
+local function stairCell(x,y,z,n,h,routePath)
+  local steps=routePath or path
   for k=math.max(1,-y),math.min(n,h-1-y) do
-    if x==path[k].x and z==path[k].z then return true end
+    if x==steps[k].x and z==steps[k].z then return true end
   end
   return false
 end
@@ -739,13 +810,14 @@ local function inspect(dir)
 end
 local function passage(x,y,z)
   if inside(x,y,z) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
+  if s.other and stairCell(x,y,z,s.other.built,stairHeight,s.left and original or companion) then return true end
   if s.chunk then
     -- Keep the former straight exit open at the first bend.
     if x==0 and z>0 and z<=s.chunk.old and y>=-z and y<stairHeight-z then return true end
     if stairs and stairCell(x,y,z,s.d+2,stairHeight) then return true end
   end
   for _,cut in pairs(s.cuts or {}) do
-    local r,f=along(x,z,cut.depth)
+    local r,f=along(x,z,cut.depth,cut.left and companion or original)
     if f>0 and f<=cut.len and r>=0 and r<cut.w
         and y>=-cut.depth and y<cut.h-cut.depth then return true end
   end
@@ -766,6 +838,13 @@ local function ore(b)
 end
 local function allowed(x,y,z)
   if passage(x,y,z) or y+dockY< -64 or y+dockY>319 then return false end
+  -- Ore trips and torch recesses must leave both stair floors intact.
+  local k=-y-1
+  if k>0 then
+    local other=s.left and original or companion
+    if k<=s.routeDepth and path[k].x==x and path[k].z==z then return false end
+    if s.other and k<=s.other.built and other[k].x==x and other[k].z==z then return false end
+  end
   if x==0 and z==-1 and y==0 then return false end
   local c=s.chunk
   local a,b=world(c,x,z)
@@ -1094,10 +1173,10 @@ while true do
         s.routeDock=s.dock
       else
         s.cuts=s.cuts or {}
-        local key=depth..":"..s.w..":"..s.h
+        local key=(s.left and depth>0 and "left:" or "")..depth..":"..s.w..":"..s.h
         local old=s.cuts[key]
         if not old or old.len<s.d then
-          s.cuts[key]={depth=depth,w=s.w,h=s.h,len=s.d}
+          s.cuts[key]={depth=depth,w=s.w,h=s.h,len=s.d,left=s.left}
         end
       end
       s.a=frontier()
