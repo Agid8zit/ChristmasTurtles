@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.1. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.2. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3 = ...
 local t = assert(turtle, "Run on a mining turtle")
@@ -39,7 +39,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.1") return end
+if cmd=="version" then print("Miner 1.2") return end
 if cmd=="status" then status() return end
 if cmd=="reset" and p1=="dock" then
   assert(s,"No saved job")
@@ -192,7 +192,20 @@ end
 local function unload()
   assert(s.x==0 and s.y==0 and s.z==0 and cost()==0,"Dock position mismatch")
   if not storage() then turn(F); stop("Missing or changed chest behind dock") end
-  local kept,blocked,deposited=0,0,0
+  local blocked,deposited=0,0
+  -- Reserve the three fullest filler stacks across both stone types.
+  local stacks,reserved={},{}
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item and filler[item.name] then
+      stacks[#stacks+1]={slot=k,count=item.count}
+    end
+  end
+  table.sort(stacks,function(a,b)
+    if a.count==b.count then return a.slot<b.slot end
+    return a.count>b.count
+  end)
+  for i=1,math.min(3,#stacks) do reserved[stacks[i].slot]=true end
   -- Rebuild the allowance on every retry, even after a partial transfer.
   local allowance={}
   for key,count in pairs(s.pack or {}) do allowance[key]=count end
@@ -202,11 +215,10 @@ local function unload()
       local key=itemKey(item)
       local keep=math.min(allowance[key] or 0,item.count)
       allowance[key]=(allowance[key] or 0)-keep
-      -- An in-flight v1 job has no departure counts. Keep its old policy
-      -- until the next trip rather than dumping all supplies on upgrade.
-      if not s.pack then
-        if fuel[item.name] then keep=item.count
-        elseif filler[item.name] and kept<3 then kept=kept+1; keep=item.count end
+        if filler[item.name] then
+          keep=reserved[k] and item.count or 0
+        elseif not s.pack and fuel[item.name] then
+          keep=item.count -- In-flight v1 job without departure counts.
       end
       local surplus=item.count-keep
       if surplus>0 then
