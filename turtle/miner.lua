@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.5. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.6. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local t = assert(turtle, "Run on a mining turtle")
@@ -60,7 +60,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.5") return end
+if cmd=="version" then print("Miner 1.6") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -80,12 +80,91 @@ local function level(value)
   assert(y and y%1==0 and y>=-64 and y<=319,"Expected Overworld Y (-64 to 319)")
   return y
 end
+local F,R,B,L,U,D=0,1,2,3,4,5
+local opposite={[F]=B,[R]=L,[B]=F,[L]=R,[U]=D,[D]=U}
+local dx={[F]=0,1,0,-1,0,0}
+local dy={[F]=0,0,0,0,1,-1}
+local dz={[F]=1,0,-1,0,0,0}
+local compass={north=0,east=1,south=2,west=3}
+local names={[0]="north","east","south","west"}
+local function world(c,x,z)
+  local h=compass[c.face]
+  return c.x+x*dz[h]+z*dx[h],c.z+x*dx[h]-z*dz[h]
+end
+-- Deterministic positions indexed by total descent, shared by all trips.
+local path={[0]={x=0,z=0,dir=F}}
+local function layout(c)
+  local x,z,dir,spin=0,0,F,1
+  for k=1,384 do
+    if c then
+      local function fits(d)
+        local a,b=world(c,x+dx[d],z+dz[d])
+        local u,v=a-c.x+c.x%16,b-c.z+c.z%16
+        return u>=1 and u<=14 and v>=1 and v<=14
+      end
+      if not fits(dir) then
+        assert(k>1,"Need one forward step inside wall margin")
+        if not fits((dir+spin)%4) then spin=-spin end
+        dir=(dir+spin)%4
+        assert(fits(dir),"No valid turn")
+      end
+    end
+    x,z=x+dx[dir],z+dz[dir]
+    path[k]={x=x,z=z,dir=dir}
+  end
+end
+layout(s and s.chunk)
+if cmd=="chunk" then
+  if not p1 or p1=="plan" then
+    local c=s and s.chunk
+    if not c then print("Straight. Use miner chunk X Y Z west") return end
+    print("Dock",c.x,dockY,c.z,c.face)
+    print("Chunk",math.floor(c.x/16),math.floor(c.z/16))
+    local n=p1=="plan" and number(p2,dockY+64) or s.routeDepth
+    for k=1,n do
+      local q=path[k]
+      if k==1 or q.dir~=path[k-1].dir then
+        print("Step",k,names[(compass[c.face]+q.dir)%4])
+      end
+    end
+    local a,b=world(c,path[n].x,path[n].z)
+    print("Landing",a,dockY-n,b)
+    return
+  end
+  local c
+  if p1~="off" then
+    local x,z=tonumber(p1),tonumber(p3)
+    assert(x and z and x%1==0 and z%1==0 and compass[p4] and not extra,
+      "miner chunk X Y Z facing [old straight steps]")
+    dockY=level(p2)
+    c={x=x,z=z,face=p4,old=p5 and number(p5,384) or 0}
+    layout(c)
+  end
+  print("At dock, chest behind. Discard")
+  print("job, saved stairs and tunnel map?")
+  print("Type NEW to start over")
+  if read()~="NEW" then return end
+  local seq=s and s.seq or 0
+  s=nil
+  routeState()
+  s.seq,s.chunk=seq,c
+  save()
+  print(c and "Chunk stairs enabled" or "Straight stairs enabled")
+  return
+end
 local function describe(target)
   print("Dock Y",dockY,"Built steps",s.routeDepth)
   if target>0 then
     print("Target Y",dockY-target,"Depth",target)
     print("New steps",math.max(0,target-s.routeDepth))
     print("Stair travel only:",4*target,"fuel")
+    if s.chunk then
+      local q=path[target]
+      local x,z=world(s.chunk,q.x,q.z)
+      print("Landing X Z",x,z)
+      print("Tunnel heads",names[(compass[s.chunk.face]+q.dir)%4])
+      print("Tunnels can leave chunk")
+    end
   end
 end
 if cmd=="dock" then
@@ -135,6 +214,7 @@ if cmd=="route" then
     cmd,p1,p2,p3="mine",p3,p4,p5
   else
     assert(not p2,"Use miner route y|depth <number>")
+    assert(not s.chunk or p1=="clear","Chunk steps are tracked automatically")
     s.routeDepth=p1=="clear" and 0 or number(p1,384)
     s.target,s.routeDock=nil,nil
     if p1=="clear" then s.cuts={} end
@@ -151,12 +231,13 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts}
+     target=s.target,cuts=s.cuts,chunk=s.chunk}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
 if not ({stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
+  print("miner chunk X Y Z facing | chunk plan N")
   print("miner stairs <steps>")
   print("miner raise [steps] - raise old ceilings")
   print("miner dock <Y> | miner route | miner test")
@@ -206,7 +287,7 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
     if not raising then depth=len end
   end
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
-     routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
+     chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
@@ -214,22 +295,18 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
 else
   assert(s and s.mode~="cancelled" and s.mode~="done","No unfinished job")
 end
-local stairs,stride,depth,route
+local stairs,stride,depth,route,heading
 -- Count both moves of every stair on every trip, including unload/resume.
 local function frontier() return 2*depth+s.d*stride end
 -- a = moves along the completed central lane; i = moves within this slice.
 -- Each slice ends at its lower left. Compress the return path at that point.
-local F,R,B,L,U,D=0,1,2,3,4,5
-local opposite={[F]=B,[R]=L,[B]=F,[L]=R,[U]=D,[D]=U}
-local dx={[F]=0,1,0,-1,0,0}
-local dy={[F]=0,0,0,0,1,-1}
-local dz={[F]=1,0,-1,0,0,0}
 local function add(dir,n) for _=1,n do route[#route+1]=dir end end
 local function plan()
   stairs=s.kind=="stairs"
   stride=stairs and 2 or 1
   depth=(s.kind=="mine" or s.kind=="test") and (s.target or s.routeDepth) or 0
-  route={F}
+  heading=path[depth].dir
+  route={heading}
   if stairs then
     -- Preserve the exact route for resumed three-high jobs.
     if s.raising then add(U,s.h-2)
@@ -237,19 +314,31 @@ local function plan()
     add(D,s.h-1)
   else
     for x=0,s.w-1 do
-      if x>0 then add(R,1) end
+      if x>0 then add((heading+R)%4,1) end
       add(x%2==0 and U or D,s.h-1)
     end
     if s.w%2==1 then add(D,s.h-1) end
-    add(L,s.w-1)
+    add((heading+L)%4,s.w-1)
   end
 end
 plan()
+local function along(x,z,d)
+  local q=path[d]
+  x,z=x-q.x,z-q.z
+  return x*dz[q.dir]-z*dx[q.dir],x*dx[q.dir]+z*dz[q.dir]
+end
+local function stairCell(x,y,z,n,h)
+  for k=math.max(1,-y),math.min(n,h-1-y) do
+    if x==path[k].x and z==path[k].z then return true end
+  end
+  return false
+end
 local function inside(x,y,z)
-  if z==0 then return x==0 and y==0 end
-  if z>0 and z<=depth then return x==0 and (y==-z or y==1-z) end
-  local base=stairs and -z or -depth
-  return z>depth and z<=depth+s.len and x>=0 and x<s.w and y>=base and y<base+s.h
+  if x==0 and y==0 and z==0 then return true end
+  if stairs then return stairCell(x,y,z,s.len,s.h) end
+  if stairCell(x,y,z,depth,2) then return true end
+  local r,f=along(x,z,depth)
+  return f>=1 and f<=s.len and r>=0 and r<s.w and y>=-depth and y<s.h-depth
 end
 
 -- Journal every turn and translation. A crash between the two writes
@@ -401,14 +490,15 @@ local function inspect(dir)
 end
 local function patch(dir)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
-  assert(not inside(x,y,z),"Refusing to seal passage")
-  -- A shallower branch shares cells with deeper steps. Never backfill them
-  -- or an earlier tunnel where it meets a later staircase extension.
-  if not stairs and x==0 and z<=s.routeDepth and y>=-z and y<stairHeight-z then
-    return true
+  if inside(x,y,z) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
+  if s.chunk then
+    -- Keep the former straight exit open at the first bend.
+    if x==0 and z>0 and z<=s.chunk.old and y>=-z and y<stairHeight-z then return true end
+    if stairs and stairCell(x,y,z,s.d+2,stairHeight) then return true end
   end
   for _,cut in pairs(s.cuts or {}) do
-    if z>cut.depth and z<=cut.depth+cut.len and x>=0 and x<cut.w
+    local r,f=along(x,z,cut.depth)
+    if f>0 and f<=cut.len and r>=0 and r<cut.w
         and y>=-cut.depth and y<cut.h-cut.depth then return true end
   end
   local ok,b=inspect(dir)
@@ -443,11 +533,18 @@ local function patch(dir)
   return false,"Add cobblestone or cobbled deepslate"
 end
 local function seal()
-  local bottom=stairs and -s.z or -depth
+  local bottom=stairs and -(s.d+1) or -depth
   if s.raising and s.y~=bottom+s.h-1 then return true end
-  for _,dir in ipairs({D,U,L,R}) do
+  local forward=stairs and path[s.d+1].dir or heading
+  local r=stairs and 0 or along(s.x,s.z,depth)
+  local left,right=(forward+L)%4,(forward+R)%4
+  local dirs={D,U,left,right}
+  if stairs and s.chunk and path[s.d+2] and path[s.d+2].dir~=forward then
+    dirs[5]=forward -- outer corner wall
+  end
+  for _,dir in ipairs(dirs) do
     if (dir==D and s.y==bottom) or (dir==U and s.y==bottom+s.h-1)
-        or (dir==L and s.x==0) or (dir==R and s.x==s.w-1) then
+        or (dir==left and r==0) or (dir==right and r==s.w-1) or dir==forward then
       local ok,why=patch(dir)
       if not ok then return false,why end
     end
@@ -467,7 +564,7 @@ local function step(dir,a,i,returning)
   local failures=0
   for _=1,64 do
     local occupied,b=inspect(dir)
-    if occupied and (onStairs or (s.raising and y<s.h-1-z)) then
+    if occupied and (onStairs or (s.raising and y<s.h-1-(s.d+1))) then
       return false,"Stair route blocked by "..b.name
     end
     if occupied and not fluid(b) then
@@ -489,7 +586,12 @@ local function step(dir,a,i,returning)
   return false,"Falling column retry limit"
 end
 local function lane(n)
-  return (stairs or n<=2*depth) and n%2==0 and D or F
+  if not stairs and n>2*depth then return heading end
+  return n%2==0 and D or path[(n+1)/2].dir
+end
+local function slice(i)
+  if stairs and i==1 then return path[s.d+1].dir end
+  return route[i]
 end
 local function recall(reason)
   if s.mode=="mine" then s.goal=s.i end
@@ -527,7 +629,7 @@ while true do
   elseif s.mode=="out" then
     local ok,err
     if s.a<frontier() then ok,err=step(lane(s.a+1),s.a+1,0,false)
-    elseif s.i<s.goal then ok,err=step(route[s.i+1],s.a,s.i+1,false)
+    elseif s.i<s.goal then ok,err=step(slice(s.i+1),s.a,s.i+1,false)
     else s.mode="mine"; save(); ok=true end
     if not ok then recall(err) end
   elseif s.mode=="mine" then
@@ -536,7 +638,7 @@ while true do
     if s.d>=s.len and s.nextTunnel then
       -- The stair slice finishes on the landing. Keep the physical path
       -- and cargo manifest while switching to horizontal excavation.
-      assert(s.x==0 and s.y==-s.len and s.z==s.len and s.a==2*s.len,"Landing mismatch")
+      assert(s.x==path[s.len].x and s.y==-s.len and s.z==path[s.len].z and s.a==2*s.len,"Landing mismatch")
       local job=s.nextTunnel
       s.kind,s.w,s.h,s.len="mine",job.w,job.h,job.len
       s.d,s.i,s.goal,s.nextTunnel,s.lastTrip=0,0,0,nil,nil
@@ -564,11 +666,11 @@ while true do
       print("Slice",s.d,"/",s.len,"Home",cost(),"Fuel",t.getFuelLevel())
     elseif not space() then recall("unload")
     else
-      ok,why=step(route[s.i+1],s.a,s.i+1,false)
+      ok,why=step(slice(s.i+1),s.a,s.i+1,false)
       if not ok then recall(why) end
     end
   elseif s.mode=="return" then
-    if s.i>0 then must(step(opposite[route[s.i]],s.a,s.i-1,true))
+    if s.i>0 then must(step(opposite[slice(s.i)],s.a,s.i-1,true))
     elseif s.a>0 then must(step(opposite[lane(s.a)],s.a-1,0,true))
     else s.mode="unload"; save() end
   elseif s.mode=="unload" then
