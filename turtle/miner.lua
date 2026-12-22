@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.2. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.3. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3 = ...
 local t = assert(turtle, "Run on a mining turtle")
@@ -18,6 +18,13 @@ for _,path in ipairs(files) do
   end
 end
 
+-- Import the last completed staircase from pre-1.3 checkpoints.
+if s and s.routeDepth==nil then
+  s.routeDepth=0
+  if s.kind=="stairs" and s.mode=="done" and s.d==s.len then
+    s.routeDepth,s.routeDock=s.len,s.dock
+  end
+end
 local function save()
   s.seq=s.seq+1
   local f=assert(fs.open(files[1+s.seq%2],"w"))
@@ -39,8 +46,35 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.2") return end
+if cmd=="version" then print("Miner 1.3") return end
 if cmd=="status" then status() return end
+local function number(value,limit)
+  local n=tonumber(value)
+  assert(n and n%1==0 and n>=1 and n<=limit,"Expected whole number 1-"..limit)
+  return n
+end
+local function idle()
+  return not s or (not s.pending and (s.mode=="done" or s.mode=="cancelled"))
+end
+if cmd=="route" then
+  if p1 then
+    assert(idle(),"Finish or cancel the active job at the dock first")
+    assert(not p2,"Usage: miner route [steps|clear]")
+    local depth=p1=="clear" and 0 or number(p1,384)
+    s=s or {seq=0,mode="cancelled",kind="route",w=0,h=0,len=0,x=0,y=0,z=0,
+            face=0,steps=0,d=0,a=0,i=0,goal=0}
+    s.routeDepth,s.routeDock=depth,nil
+    save()
+  end
+  if not s or s.routeDepth==0 then
+    print("No stairs saved. Use miner route <steps>")
+  else
+    print("From dock: forward and down",s.routeDepth,"times")
+    print("Stair round trip:",4*s.routeDepth,"fuel")
+    print("Use miner test before mining")
+  end
+  return
+end
 if cmd=="reset" and p1=="dock" then
   assert(s,"No saved job")
   print("Only if physically at the original dock,")
@@ -48,13 +82,15 @@ if cmd=="reset" and p1=="dock" then
   print("Discard current job? Type RESET")
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
-     face=0,steps=0,d=0,a=0,i=0,goal=0}
+     face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
-if not ({stairs=true,tunnel=true,resume=true,home=true,cancel=true})[cmd] then
+if not ({stairs=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner stairs <steps>")
+  print("miner route [steps|clear] | miner test")
+  print("miner mine <width> <height> <length> (below)")
   print("miner tunnel <width> <height> <length>")
   print("miner status | resume | home | cancel")
   print("Dock chest behind. Width grows right.")
@@ -70,19 +106,18 @@ if cmd=="cancel" then
   print("Cancelled at dock")
   return
 end
-local function number(value,limit)
-  local n=tonumber(value)
-  assert(n and n%1==0 and n>=1 and n<=limit,"Expected whole number 1-"..limit)
-  return n
-end
-if cmd=="stairs" or cmd=="tunnel" then
-  assert(not s or s.mode=="done" or s.mode=="cancelled","Existing job: miner status")
+if cmd=="stairs" or cmd=="tunnel" or cmd=="mine" or cmd=="test" then
+  assert(idle(),"Existing job: miner status")
+  local depth=s and s.routeDepth or 0
+  local below=cmd=="mine" or cmd=="test"
+  assert(not below or depth>0,"No saved stairs. Run miner route <steps>")
   local stairs=cmd=="stairs"
-  local w=stairs and 1 or number(p1,128)
-  local h=stairs and 3 or number(p2,128)
-  local len=number(stairs and p1 or p3,stairs and 384 or 10000)
+  local w=(stairs or cmd=="test") and 1 or number(p1,128)
+  local h=stairs and 3 or cmd=="test" and 1 or number(p2,128)
+  local len=cmd=="test" and 0 or number(stairs and p1 or p3,stairs and 384 or 10000)
   assert(w*h<=1024,"Maximum 1024 blocks per slice")
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
+     routeDepth=depth,routeDock=s and s.routeDock,dock=below and s.routeDock or nil,
      x=0,y=0,z=0,face=0,steps=0,d=0,a=0,i=0,goal=0}
   save()
 else
@@ -90,6 +125,9 @@ else
 end
 local stairs=s.kind=="stairs"
 local stride=stairs and 2 or 1
+local depth=(s.kind=="mine" or s.kind=="test") and s.routeDepth or 0
+-- Count both moves of every stair on every trip, including unload/resume.
+local function frontier() return 2*depth+s.d*stride end
 -- a = moves along the completed central lane; i = moves within this slice.
 -- Each slice ends at its lower left. Compress the return path at that point.
 local F,R,B,L,U,D=0,1,2,3,4,5
@@ -111,8 +149,9 @@ else
 end
 local function inside(x,y,z)
   if z==0 then return x==0 and y==0 end
-  local base=stairs and -z or 0
-  return z>=1 and z<=s.len and x>=0 and x<s.w and y>=base and y<base+s.h
+  if z>0 and z<=depth then return x==0 and (y==-z or y==1-z) end
+  local base=stairs and -z or -depth
+  return z>depth and z<=depth+s.len and x>=0 and x<s.w and y>=base and y<base+s.h
 end
 
 -- Journal every turn and translation. A crash between the two writes
@@ -215,10 +254,10 @@ local function unload()
       local key=itemKey(item)
       local keep=math.min(allowance[key] or 0,item.count)
       allowance[key]=(allowance[key] or 0)-keep
-        if filler[item.name] then
-          keep=reserved[k] and item.count or 0
-        elseif not s.pack and fuel[item.name] then
-          keep=item.count -- In-flight v1 job without departure counts.
+      if filler[item.name] then
+        keep=reserved[k] and item.count or 0
+      elseif not s.pack and fuel[item.name] then
+        keep=item.count -- In-flight v1 job without departure counts.
       end
       local surplus=item.count-keep
       if surplus>0 then
@@ -265,6 +304,10 @@ end
 local function patch(dir)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
   assert(not inside(x,y,z),"Refusing to seal passage")
+  -- A straight tunnel may share its first few floor cells with the stairs.
+  if s.kind=="tunnel" and x==0 and z<=s.routeDepth and y>=-z and y<=2-z then
+    return true
+  end
   local ok,b=inspect(dir)
   -- Gravel resting on the turtle can fall into the new passage when it
   -- leaves. Clear only falling blocks above the roof, never solid rock.
@@ -297,7 +340,7 @@ local function patch(dir)
   return false,"Add cobblestone or cobbled deepslate"
 end
 local function seal()
-  local bottom=stairs and -s.z or 0
+  local bottom=stairs and -s.z or -depth
   for _,dir in ipairs({D,U,L,R}) do
     if (dir==D and s.y==bottom) or (dir==U and s.y==bottom+s.h-1)
         or (dir==L and s.x==0) or (dir==R and s.x==s.w-1) then
@@ -315,9 +358,13 @@ local function step(dir,a,i,returning)
   end
   local tail=suffix[dir] or ""
   local action=dir==U and "up" or dir==D and "down" or "forward"
+  local onStairs=depth>0 and math.max(a,s.a)<=2*depth and i==0 and s.i==0
   local failures=0
   for _=1,64 do
     local occupied,b=inspect(dir)
+    if occupied and onStairs then
+      return false,"Stair route blocked by "..b.name
+    end
     if occupied and not fluid(b) then
       if protected(b) or (returning and not falling(b)) then
         return false,"Blocked by "..b.name
@@ -337,7 +384,7 @@ local function step(dir,a,i,returning)
   return false,"Falling column retry limit"
 end
 local function lane(n)
-  return stairs and n%2==0 and D or F
+  return (stairs or n<=2*depth) and n%2==0 and D or F
 end
 local function recall(reason)
   if s.mode=="mine" then s.goal=s.i end
@@ -364,15 +411,17 @@ while true do
     local ok=storage()
     turn(F)
     if not ok then stop("Place input chest behind turtle, then miner resume") end
-    if not space() then stop("Leave at least two empty slots") end
+    if depth>0 then s.routeDock=s.dock end
+    if s.kind~="test" and not space() then stop("Leave at least two empty slots") end
     s.pack=manifest()
-    if not ensureFuel(2*(s.d*stride+s.goal+1)+reserve) then
+    local nextMove=s.kind=="test" and 0 or 1
+    if not ensureFuel(2*(frontier()+s.goal+nextMove)+reserve) then
       stop("Need more fuel or a shorter route. Add coal, then miner resume")
     end
     s.mode="out"; s.reason=nil; save()
   elseif s.mode=="out" then
     local ok,err
-    if s.a<s.d*stride then ok,err=step(lane(s.a+1),s.a+1,0,false)
+    if s.a<frontier() then ok,err=step(lane(s.a+1),s.a+1,0,false)
     elseif s.i<s.goal then ok,err=step(route[s.i+1],s.a,s.i+1,false)
     else s.mode="mine"; save(); ok=true end
     if not ok then recall(err) end
@@ -383,7 +432,7 @@ while true do
     elseif not ok then recall(why)
     elseif s.i==#route then
       s.d=s.d+1
-      s.a=s.d*stride
+      s.a=frontier()
       s.i,s.goal=0,0
       save()
       print("Slice",s.d,"/",s.len,"Home",cost(),"Fuel",t.getFuelLevel())
@@ -397,8 +446,18 @@ while true do
     elseif s.a>0 then must(step(opposite[lane(s.a)],s.a-1,0,true))
     else s.mode="unload"; save() end
   elseif s.mode=="unload" then
+    if s.kind=="test" then
+      local ok=storage()
+      turn(F)
+      if not ok then stop("Check dock chest, then miner resume") end
+      s.mode="done"; save()
+      if s.reason=="Complete" then print("Route OK. Back at dock.")
+      else print("Route test failed:",s.reason) end
+      return
+    end
     unload()
     if s.d==s.len then
+      if stairs then s.routeDepth,s.routeDock=s.len,s.dock end
       s.mode="done"; save(); status(); return
     end
     s.mode="park"; save()
