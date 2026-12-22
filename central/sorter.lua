@@ -1,4 +1,5 @@
--- ChristmasTurtles sorter v3.1. Setup accepts renumbered wired chests.
+-- ChristmasTurtles sorter v3.1.1. Setup accepts renumbered wired chests.
+local version = "Sorter v3.1.1"
 local cmd, name = ...
 local args = {...}
 local config = "/sorter.cfg"
@@ -319,6 +320,7 @@ local function reorganize()
 end
 
 local function setup()
+  print(version)
   local saved = cfg
   cfg = {inputs={}, outputs={}, trigger=saved.trigger, taught=saved.taught}
   local reserved = {}
@@ -336,7 +338,9 @@ local function setup()
   for i,rule in ipairs({"@rocks","@minerals","@organic","*"}) do
     local target = prefix .. ids[i]
     assert(not reserved[target], "Duplicate output: "..target)
-    assert(inventory(target), "Missing " .. target .. ". Check sorter scan")
+    if not inventory(target) then
+      error("Missing output: "..target.."\nRule: "..rule.."\nCheck wiring and run sorter scan.",0)
+    end
     reserved[target] = true
     cfg.outputs[i] = {name=target, rules={rule}}
   end
@@ -377,7 +381,8 @@ local function setup()
   print("Saved. Run sorter preview before sorter once.")
 end
 
-if cmd=="scan" then scan()
+if cmd=="version" then print(version)
+elseif cmd=="scan" then scan()
 elseif cmd=="setup" then setup()
 elseif cmd=="show" then show()
 elseif cmd=="teach" or cmd=="forget" or cmd=="taught" then dictionary()
@@ -410,7 +415,7 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end)
 else
-  print("Sorter v3.1: sorter setup [wired input]")
+  print(version..": sorter setup [wired input]")
   print("Optional chest IDs: rocks minerals organic misc")
   print("sorter teach mod:item @group")
   print("sorter forget mod:item | sorter taught")
