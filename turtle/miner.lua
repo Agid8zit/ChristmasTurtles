@@ -1,0 +1,357 @@
+-- ChristmasTurtles miner. Local coordinates: +X right, +Y up, +Z forward.
+-- Start facing the dig with an inventory behind you. No GPS or modem needed.
+local cmd, p1, p2, p3 = ...
+local t = assert(turtle, "Run on a mining turtle")
+local files = {"/ct-miner-a", "/ct-miner-b"}
+local reserve = 16
+local fuel = {["minecraft:coal"]=true, ["minecraft:charcoal"]=true,
+              ["minecraft:coal_block"]=true}
+local filler = {["minecraft:cobblestone"]=true, ["minecraft:cobbled_deepslate"]=true}
+local s
+for _,path in ipairs(files) do
+  if fs.exists(path) then
+    local f = assert(fs.open(path,"r"))
+    local v = textutils.unserialize(f.readAll())
+    f.close()
+    assert(type(v)=="table" and type(v.seq)=="number", "Invalid checkpoint: "..path)
+    if not s or v.seq>s.seq then s=v end
+  end
+end
+
+local function save()
+  s.seq=s.seq+1
+  local f=assert(fs.open(files[1+s.seq%2],"w"))
+  f.write(textutils.serialize(s))
+  f.close()
+end
+local function stop(msg) error(msg,0) end
+local function cost() return s.a+s.i end
+local function status()
+  if not s then print("No job") return end
+  print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
+  print("Slices complete",s.d,"Moves",s.steps)
+  print("Position R/up/fwd",s.x,s.y,s.z,"Facing",s.face)
+  print("Fuel",t.getFuelLevel(),"Home moves",cost())
+  if s.reason then print(s.reason) end
+  if s.pending then
+    print("Uncertain action: "..s.pending.action)
+    print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
+  end
+end
+if cmd=="status" then status() return end
+if cmd=="reset" and p1=="dock" then
+  assert(s,"No saved job")
+  print("Only if physically at the original dock,")
+  print("facing the original dig direction.")
+  print("Discard current job? Type RESET")
+  if read()~="RESET" then return end
+  s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
+     face=0,steps=0,d=0,a=0,i=0,goal=0}
+  save()
+  print("Job cleared. Start again from dock.")
+  return
+end
+if not ({stairs=true,tunnel=true,resume=true,home=true,cancel=true})[cmd] then
+  print("miner stairs <steps>")
+  print("miner tunnel <width> <height> <length>")
+  print("miner status | resume | home | cancel")
+  print("Dock chest behind. Width grows right.")
+  return
+end
+if s and s.pending then
+  status()
+  stop("Return manually, face dig, then miner reset dock")
+end
+if cmd=="cancel" then
+  assert(s and cost()==0 and s.face==0,"Cancel only at dock facing forward")
+  s.mode="cancelled"; s.reason=nil; save()
+  print("Cancelled at dock")
+  return
+end
+local function number(value,limit)
+  local n=tonumber(value)
+  assert(n and n%1==0 and n>=1 and n<=limit,"Expected whole number 1-"..limit)
+  return n
+end
+if cmd=="stairs" or cmd=="tunnel" then
+  assert(not s or s.mode=="done" or s.mode=="cancelled","Existing job: miner status")
+  local stairs=cmd=="stairs"
+  local w=stairs and 1 or number(p1,128)
+  local h=stairs and 3 or number(p2,128)
+  local len=number(stairs and p1 or p3,stairs and 384 or 10000)
+  assert(w*h<=1024,"Maximum 1024 blocks per slice")
+  s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
+     x=0,y=0,z=0,face=0,steps=0,d=0,a=0,i=0,goal=0}
+  save()
+else
+  assert(s and s.mode~="cancelled" and s.mode~="done","No unfinished job")
+end
+local stairs=s.kind=="stairs"
+local stride=stairs and 2 or 1
+-- a = moves along the completed central lane; i = moves within this slice.
+-- Each slice ends at its lower left. Compress the return path at that point.
+local F,R,B,L,U,D=0,1,2,3,4,5
+local opposite={[F]=B,[R]=L,[B]=F,[L]=R,[U]=D,[D]=U}
+local dx={[F]=0,1,0,-1,0,0}
+local dy={[F]=0,0,0,0,1,-1}
+local dz={[F]=1,0,-1,0,0,0}
+local route={F}
+local function add(dir,n) for _=1,n do route[#route+1]=dir end end
+if stairs then
+  add(D,1); add(U,2); add(D,2)
+else
+  for x=0,s.w-1 do
+    if x>0 then add(R,1) end
+    add(x%2==0 and U or D,s.h-1)
+  end
+  if s.w%2==1 then add(D,s.h-1) end
+  add(L,s.w-1)
+end
+local function inside(x,y,z)
+  if z==0 then return x==0 and y==0 end
+  local base=stairs and -z or 0
+  return z>=1 and z<=s.len and x>=0 and x<s.w and y>=base and y<base+s.h
+end
+
+-- Journal every turn and translation. A crash between the two writes
+-- makes the position ambiguous, so never automatically replay that move.
+local function act(action,x,y,z,face,a,i)
+  s.pending={action=action,x=x,y=y,z=z,face=face}
+  save()
+  local ok,err=t[action]()
+  if ok then
+    s.x,s.y,s.z,s.face=x,y,z,face
+    if a then s.a,s.i,s.steps=a,i,s.steps+1 end
+  end
+  s.pending=nil
+  save()
+  return ok,err
+end
+local function turn(dir)
+  while dir<4 and s.face~=dir do
+    local delta=(dir-s.face)%4==3 and -1 or 1
+    local ok,why=act(delta==1 and "turnRight" or "turnLeft",
+                     s.x,s.y,s.z,(s.face+delta)%4)
+    if not ok then stop(why or "Turn failed") end
+  end
+end
+local function ensureFuel(need)
+  local level=t.getFuelLevel()
+  if level=="unlimited" or level>=need then return true end
+  if need>t.getFuelLimit() then return false end
+  for slot=1,16 do
+    local item=t.getItemDetail(slot)
+    if item and fuel[item.name] then
+      t.select(slot)
+      while level<need and t.getItemCount(slot)>0 and t.refuel(0) do
+        if not t.refuel(1) then break end
+        local nextLevel=t.getFuelLevel()
+        if nextLevel<=level then break end
+        level=nextLevel
+      end
+      if level>=need then return true end
+    end
+  end
+  return false
+end
+local function space()
+  local free=0
+  for k=1,16 do
+    if t.getItemCount(k)==0 then free=free+1 end
+    if free>=2 then return true end
+  end
+  return false
+end
+local function storage()
+  turn(B)
+  local ok,b=t.inspect()
+  local name=ok and b.name or ""
+  if not (name=="minecraft:chest" or name=="minecraft:trapped_chest"
+      or name=="minecraft:barrel" or name:match("^sophisticatedstorage:.*chest$")
+      or name:match("^sophisticatedstorage:.*barrel$")) then return nil end
+  if s.dock and name~=s.dock then return nil end
+  s.dock=name
+  return true
+end
+local function unload()
+  assert(s.x==0 and s.y==0 and s.z==0 and cost()==0,"Dock position mismatch")
+  if not storage() then turn(F); stop("Missing or changed chest behind dock") end
+  local kept,blocked=0,false
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item and filler[item.name] and kept<3 then kept=kept+1
+    elseif item and not fuel[item.name] then
+      if not storage() then turn(F); stop("Chest removed") end
+      t.select(k)
+      t.drop()
+      if t.getItemCount(k)>0 then blocked=true end
+    end
+  end
+  t.select(1)
+  turn(F)
+  if blocked then stop("Chest full or filtered. Clear it, then miner resume") end
+end
+local function fluid(b)
+  return b.name=="minecraft:water" or b.name=="minecraft:lava"
+    or b.name=="minecraft:bubble_column"
+end
+local function falling(b)
+  return b.name=="minecraft:gravel" or b.name=="minecraft:sand"
+    or b.name=="minecraft:red_sand" or b.name:match("_concrete_powder$")
+    or (b.tags and b.tags["minecraft:sand"])
+end
+local function protected(b)
+  local id=b.name
+  return id=="minecraft:bedrock" or id:match("^computercraft:")
+    or id:match("^sophisticatedstorage:") or id:match("^ae2:")
+    or id:match("chest$") or id:match("barrel$") or id:match("shulker_box$")
+    or id:match("furnace$") or id=="minecraft:spawner" or id=="minecraft:hopper"
+    or id=="create:item_vault"
+end
+local suffix={[U]="Up",[D]="Down"}
+local function inspect(dir)
+  turn(dir)
+  return t["inspect"..(suffix[dir] or "")]()
+end
+local function patch(dir)
+  local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+  assert(not inside(x,y,z),"Refusing to seal passage")
+  local ok,b=inspect(dir)
+  -- Gravel resting on the turtle can fall into the new passage when it
+  -- leaves. Clear only falling blocks above the roof, never solid rock.
+  if dir==U then
+    local cleared=0
+    while ok and falling(b) do
+      if cleared>=64 then return false,"Unstable roof: check above" end
+      if not space() then return false,"unload" end
+      local dug,err=t.digUp()
+      if not dug then return false,err or "Unstable roof" end
+      cleared=cleared+1
+      sleep(0.5)
+      ok,b=inspect(U)
+    end
+  end
+  if ok and not fluid(b) then return true end
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item and filler[item.name] then
+      t.select(k)
+      for _=1,3 do
+        t["place"..(suffix[dir] or "")]()
+        local filled,block=inspect(dir)
+        if filled and not fluid(block) then return true end
+        sleep(0.2)
+      end
+      return false,"Cannot seal opening"
+    end
+  end
+  return false,"Add cobblestone or cobbled deepslate"
+end
+local function seal()
+  local bottom=stairs and -s.z or 0
+  for _,dir in ipairs({D,U,L,R}) do
+    if (dir==D and s.y==bottom) or (dir==U and s.y==bottom+s.h-1)
+        or (dir==L and s.x==0) or (dir==R and s.x==s.w-1) then
+      local ok,why=patch(dir)
+      if not ok then return false,why end
+    end
+  end
+  return true
+end
+local function step(dir,a,i,returning)
+  local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+  assert(inside(x,y,z),"Outside planned excavation")
+  if not ensureFuel(returning and cost() or 1+a+i+reserve) then
+    return false,"Low fuel: add coal or charcoal"
+  end
+  local tail=suffix[dir] or ""
+  local action=dir==U and "up" or dir==D and "down" or "forward"
+  local failures=0
+  for _=1,64 do
+    local occupied,b=inspect(dir)
+    if occupied and not fluid(b) then
+      if protected(b) or (returning and not falling(b)) then
+        return false,"Blocked by "..b.name
+      end
+      if not returning and not space() then return false,"unload" end
+      local ok,err=t["dig"..tail]()
+      if not ok then return false,err or "Dig failed" end
+      if falling(b) then sleep(0.45) end
+    else
+      local ok,err=act(action,x,y,z,s.face,a,i)
+      if ok then return true end
+      failures=failures+1
+      if failures>=6 then return false,err or "Movement blocked" end
+      sleep(0.4)
+    end
+  end
+  return false,"Falling column retry limit"
+end
+local function lane(n)
+  return stairs and n%2==0 and D or F
+end
+local function recall(reason)
+  if s.mode=="mine" then s.goal=s.i end
+  if reason=="unload" then
+    local here=s.d..":"..s.goal
+    s.trips=(s.lastTrip==here and s.trips or 0)+1
+    s.lastTrip=here
+    if s.trips>=3 then
+      reason="No progress after 3 unloads. Check gravel and inventory"
+      s.trips=0
+    end
+  end
+  s.mode="return"
+  s.reason=reason
+  save()
+  print("Returning",cost(),reason)
+end
+local function must(ok,err)
+  if not ok then status(); stop(err..". Fix obstruction/supplies, then miner resume") end
+end
+if cmd=="home" and s.mode~="unload" then recall("Manual recall") end
+while true do
+  if s.mode=="start" or s.mode=="park" then
+    local ok=storage()
+    turn(F)
+    if not ok then stop("Place input chest behind turtle, then miner resume") end
+    if not space() then stop("Leave at least two empty slots") end
+    if not ensureFuel(2*(s.d*stride+s.goal+1)+reserve) then
+      stop("Need more fuel or a shorter route. Add coal, then miner resume")
+    end
+    s.mode="out"; s.reason=nil; save()
+  elseif s.mode=="out" then
+    local ok,err
+    if s.a<s.d*stride then ok,err=step(lane(s.a+1),s.a+1,0,false)
+    elseif s.i<s.goal then ok,err=step(route[s.i+1],s.a,s.i+1,false)
+    else s.mode="mine"; save(); ok=true end
+    if not ok then recall(err) end
+  elseif s.mode=="mine" then
+    local ok,why=true,nil
+    if s.i>0 then ok,why=seal() end
+    if s.d>=s.len then recall("Complete")
+    elseif not ok then recall(why)
+    elseif s.i==#route then
+      s.d=s.d+1
+      s.a=s.d*stride
+      s.i,s.goal=0,0
+      save()
+      print("Slice",s.d,"/",s.len,"Home",cost(),"Fuel",t.getFuelLevel())
+    elseif not space() then recall("unload")
+    else
+      ok,why=step(route[s.i+1],s.a,s.i+1,false)
+      if not ok then recall(why) end
+    end
+  elseif s.mode=="return" then
+    if s.i>0 then must(step(opposite[route[s.i]],s.a,s.i-1,true))
+    elseif s.a>0 then must(step(opposite[lane(s.a)],s.a-1,0,true))
+    else s.mode="unload"; save() end
+  elseif s.mode=="unload" then
+    unload()
+    if s.d==s.len then
+      s.mode="done"; save(); status(); return
+    end
+    s.mode="park"; save()
+    if s.reason~="unload" then status(); print("At dock. Use miner resume"); return end
+  else stop("Invalid job state") end
+end
