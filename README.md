@@ -15,10 +15,14 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 | Command | What it does |
 |---|---|
 | `miner stairs 3` | Cuts a one-wide descending staircase with three clear cells per column. Each step goes one forward and one down. It returns to the starting block, unloads and faces forward. |
-| `miner route` | Shows the saved staircase depth and round-trip travel cost. No movement. |
+| `miner dock 77` | Calibrate the dock to the Y coordinate of the turtle block. The initial default is Y=77. |
+| `miner route` | Show the route, choose Y or depth, enter dimensions and confirm. Enter at the first prompt exits. |
+| `miner route show` | Show built steps, selected target, additional steps and stair travel fuel without prompting. |
+| `miner route y -10 3 3 20` | Mine at absolute Y=-10. Extend the stairs first if needed. Starts immediately. |
+| `miner route depth 87 3 3 20` | Same job using steps below a Y=77 dock. |
 | `miner route 3` | Registers three already-built steps from the dock. Does not dig or move. Substitute the actual step count. |
 | `miner test` | Walks the saved route down and back without digging, placing or unloading. May consume fuel. |
-| `miner mine 3 3 20` | Descends the saved stairs, excavates 3 wide × 3 high × 20 forward from the bottom and climbs home to unload. |
+| `miner mine 3 3 20` | Use the selected level or the saved bottom. Extend stairs if necessary, cut 3 wide × 3 high × 20 forward and climb home to unload. |
 | `miner tunnel 3 3 20` | Cuts 3 wide × 3 high × 20 forward. Width extends right, height extends up and the first slice is one block ahead. The starting block is outside the cut. |
 | `miner status` | Shows phase, completed slices, successful moves, estimated position relative to the dock, heading (0 forward, 1 right, 2 back, 3 left), fuel and return moves. |
 | `miner resume` | Continues a paused job after refilling supplies, freeing storage or resolving an obstruction. A job that stopped while returning finishes the return first. |
@@ -27,13 +31,31 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
-### Reusing a staircase (Miner 1.3)
+### Mining at multiple levels (Miner 1.4)
+
+The turtle starts and finishes at the chest. Its starting block is the local origin. It needs no GPS. Verify the actual Y of the **turtle block**, which may differ from the player's Y. Use `miner dock 77` once if your dock is at Y=77. This changes the reference height and clears the level selection. It does not move the turtle or change the physical stair count.
+
+Run `miner route` at the dock. Choose `y` for a signed Overworld coordinate or `d` for a positive vertical drop. The turtle shows its plan. Enter width, height and length and confirm with `y`, or leave width blank to save the selection without digging. The tunnel's bottom row is at the target Y. A new tunnel starts one block beyond the selected landing, not beyond the deepest step.
+
+| From Y=77, in this order | Landing depth | Stair work |
+|---|---:|---|
+| `miner route y -10 3 3 20` | 87 | With three steps already built, add 84 |
+| `miner route y -7 3 3 20` | 84 | Stop three steps early, keeping all 87 |
+| `miner route y -13 3 3 20` | 90 | Reuse 87 and add three |
+
+The direct commands with dimensions start immediately. Omit all three dimensions to select a level without movement, then run `miner mine 3 3 20`. A bare number such as `miner route 87` still **registers an already-built staircase**. Use `miner route depth 87` to request a new target. Targets must be below the dock and at or above Y=-64. Bedrock, chunk boundaries and material shortages may prevent reaching a target.
+
+The miner saves each completed step and switches from stairs to tunnelling on the landing. After a supply stop, refill at the dock and use `miner resume`. Travel fuel shown by `miner route show` covers one round trip over completed stairs only. Cutting new steps, repeated unloading, tunnel excavation and the 16-move reserve require more.
+
+The miner leaves intersections with recorded passages open when patching. Watch for openings in floors over descending stairs. Branches separated by three levels with three blocks of height touch directly, with no solid layer between them. Use four levels of separation for a one-block divider. New builds remember completed slices. Older checkpoints can provide only their most recent tunnel.
+
+### Registering and testing existing stairs
 
 The dock is the turtle's original block, facing away from the chest. It is the local origin. The second starting point is the bottom of one straight staircase. This uses relative movement without GPS. The turtle checks for the expected chest type behind it, but cannot distinguish two identical docks or detect a wrong step count in an open cave.
 
-1. From the original dock, run `miner route`. A completed staircase is saved automatically. Version 1.3 can also import the most recent completed stair job from an older checkpoint.
+1. From the original dock, run `miner route show`. A completed staircase is saved automatically. The miner also imports the most recent completed stair job from an older checkpoint.
 2. If the count is missing or incorrect, run `miner route 3` with the actual number of steps, not the Y coordinate. Use `miner route clear` before moving to an unrelated dock. Route changes require an idle miner.
-3. Run `miner test`. For three steps the turtle travels six moves down and six home, requiring 12 fuel plus the 16-unit reserve. Watch it reach the landing. A blocked step makes it turn back. Clear obstructions manually. A blocked return can require assistance.
+3. Run `miner test` with a level that has already been built. For three steps the turtle travels six moves down and six home, requiring 12 fuel plus the 16-unit reserve. Watch it reach the landing. A blocked step makes it turn back. Clear obstructions manually. A blocked return can require assistance.
 4. Run `miner mine 3 3 5` for a short trial. The first tunnel slice is one block beyond the landing at the landing's height. Each unload includes the climb to the chest and each resupply trip follows the same stairs. The travel lane is never excavated on the descent.
 5. Run `miner mine 3 3 20` to reach a total of 20 forward blocks from the landing. It revisits the first five. To dig straight from dock height instead, use `miner tunnel 3 3 20`. This keeps the saved stair opening clear where it intersects the tunnel floor. Watch your footing there.
 
