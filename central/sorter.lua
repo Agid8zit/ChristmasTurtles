@@ -1,4 +1,4 @@
--- NJaP inventory sorter for CC:Tweaked. Run "sorter" for help.
+-- ChristmasTurtles sorter v2. Run "sorter setup" for the four-chest preset.
 local cmd, name = ...
 local args = {...}
 local config = "/sorter.cfg"
@@ -72,6 +72,37 @@ local function check()
   for _, out in ipairs(cfg.outputs) do add(out.name) end
 end
 
+-- Test tag families as well as individual tags. Some packs provide only
+-- specific tags such as c:ores/zinc. Explicit rules override categories.
+local categories = {
+  {rule="@minerals",
+   tags="c:ores c:raw_materials c:ingots c:nuggets c:gems c:dusts c:plates minecraft:coals create:crushed_raw_materials",
+   items="minecraft:coal minecraft:charcoal minecraft:flint minecraft:amethyst_shard minecraft:ancient_debris minecraft:netherite_scrap thaumaturge:amber thaumaturge:raw_cinnabar"},
+  {rule="@organic",
+   tags="minecraft:logs minecraft:planks minecraft:saplings minecraft:leaves minecraft:flowers minecraft:small_flowers minecraft:tall_flowers minecraft:wooden_slabs minecraft:wooden_stairs minecraft:wooden_fences c:seeds c:crops c:foods c:flowers c:stripped_logs c:stripped_woods",
+   items="minecraft:stick minecraft:bamboo minecraft:sugar_cane minecraft:cactus minecraft:vine minecraft:kelp minecraft:moss_block minecraft:red_mushroom minecraft:brown_mushroom"},
+  {rule="@rocks",
+   tags="c:stones c:cobblestones c:gravels c:sands c:sandstone c:netherracks c:end_stones c:obsidians minecraft:stone_crafting_materials minecraft:stone_tool_materials minecraft:dirt minecraft:sand minecraft:terracotta minecraft:base_stone_overworld minecraft:base_stone_nether",
+   items="minecraft:stone minecraft:cobblestone minecraft:cobbled_deepslate minecraft:deepslate minecraft:tuff minecraft:calcite minecraft:andesite minecraft:granite minecraft:diorite minecraft:dirt minecraft:gravel minecraft:sand minecraft:red_sand minecraft:clay minecraft:clay_ball minecraft:netherrack minecraft:basalt minecraft:blackstone minecraft:end_stone minecraft:dripstone_block minecraft:pointed_dripstone minecraft:obsidian create:asurine create:crimsite create:ochrum create:veridium create:limestone create:scoria create:scorchia"}
+}
+local validCategory = {}
+for _, group in ipairs(categories) do validCategory[group.rule] = true end
+
+local function classify(item)
+  for _, group in ipairs(categories) do
+    for id in group.items:gmatch("%S+") do
+      if item.name == id then return group.rule end
+    end
+    for root in group.tags:gmatch("%S+") do
+      for tag, enabled in pairs(item.tags or {}) do
+        if enabled and (tag == root or tag:sub(1,#root+1) == root.."/") then
+          return group.rule
+        end
+      end
+    end
+  end
+end
+
 local function configure()
   assert(name, "Supply a side or peripheral name")
   if cmd == "trigger" then
@@ -99,7 +130,7 @@ local function configure()
       local rules = {}
       for i=3,#args do
         local r = args[i]
-        assert(r=="*" or r:match("^#?[%w_.-]+:[%w_./-]+$")
+        assert(validCategory[r] or r=="*" or r:match("^#?[%w_.-]+:[%w_./-]+$")
           or r:match("^[%w_.-]+:%*$"), "Invalid rule: " .. r)
         table.insert(rules, r)
       end
@@ -120,13 +151,15 @@ end
 local function destinations(item)
   local best, result = 0, {}
   local namespace = item.name:match("^[^:]+:") .. "*"
+  local category = classify(item)
   for _, out in ipairs(cfg.outputs) do
     local score = 0
     for _, r in ipairs(out.rules) do
-      if r == item.name then score = 4
+      if r == item.name then score = 5
       elseif r:sub(1,1)=="#" and (item.tags or {})[r:sub(2)] then
-        score = math.max(score, 3)
-      elseif r == namespace then score = math.max(score, 2)
+        score = math.max(score, 4)
+      elseif r == namespace then score = math.max(score, 3)
+      elseif r == category then score = math.max(score, 2)
       elseif r == "*" then score = math.max(score, 1) end
     end
     if score > best then best, result = score, {} end
@@ -137,6 +170,7 @@ end
 
 local function pass(preview)
   local moved, remaining, errors = 0, 0, 0
+  local report = {}
   for _, n in ipairs(cfg.inputs) do
     local ok, err = pcall(function()
       local src = assert(inventory(n), "Input disconnected")
@@ -149,8 +183,8 @@ local function pass(preview)
           local targets = destinations(item)
           local left = item.count
           if preview then
-            print(n .. "[" .. slot .. "] " .. item.name .. " x" .. left)
-            print(" -> " .. (#targets>0 and table.concat(targets, ", ") or "unmatched"))
+            report[#report+1] = n .. "[" .. slot .. "] " .. item.name .. " x" .. left
+            report[#report+1] = " -> " .. (#targets>0 and table.concat(targets, ", ") or "unmatched")
           else
             for _, target in ipairs(targets) do
               if left <= 0 then break end
@@ -172,10 +206,61 @@ local function pass(preview)
     end)
     if not ok then errors = errors + 1 print(n, err) end
   end
-  if not preview then print("Moved", moved, "Left", remaining, "Errors", errors) end
+  if preview then
+    if #report>0 then textutils.pagedPrint(table.concat(report,"\n"))
+    elseif errors==0 then print("Inputs empty") end
+  else print("Moved", moved, "Left", remaining, "Errors", errors) end
+end
+
+local function setup()
+  local saved = cfg
+  cfg = {inputs={}, outputs={}, trigger=saved.trigger}
+  local reserved = {}
+  for i,rule in ipairs({"@rocks","@minerals","@organic","*"}) do
+    local target = "minecraft:chest_" .. (i-1)
+    assert(inventory(target), "Missing " .. target .. ". Check sorter scan")
+    reserved[target] = true
+    cfg.outputs[i] = {name=target, rules={rule}}
+  end
+  local source = name
+  if not source then
+    local left = inventory("left")
+    local candidates = {}
+    for _, n in ipairs(peripheral.getNames()) do
+      if not sides[n] and not reserved[n] and inventory(n)
+        and (not left or peripheral.getType(n)==peripheral.getType("left")) then
+        candidates[#candidates+1] = n
+      end
+    end
+    if #candidates==1 then source=candidates[1]
+    else
+      print("Wire the input chest to the same network.")
+      print("Use sorter setup <wired input name>")
+      for _, n in ipairs(candidates) do print(n) end
+      if left then
+        print("Left preview only. No config changes.")
+        cfg.inputs={"left"}
+        pass(true)
+      end
+      return
+    end
+  end
+  assert(not sides[source], "Use the input chest's wired name")
+  local p = assert(inventory(source), "Unknown input. Try sorter scan")
+  assert(p.pushItems and p.getItemDetail, "Input cannot transfer items")
+  cfg.inputs={source}
+  check()
+  show()
+  print("Verify input modem name and outputs.")
+  print("Replace routes with this preset? (y/N)")
+  if read():lower()~="y" then print("Cancelled") return end
+  if fs.exists(config) then write("/sorter-before-setup.cfg",saved) end
+  write(config,cfg)
+  print("Saved. Run sorter preview before sorter once.")
 end
 
 if cmd=="scan" then scan()
+elseif cmd=="setup" then setup()
 elseif cmd=="show" then show()
 elseif cmd=="input" or cmd=="output" or cmd=="remove" or cmd=="trigger" then configure()
 elseif cmd=="preview" or cmd=="once" or cmd=="run" then
@@ -205,10 +290,12 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end)
 else
+  print("Sorter v2: sorter setup [wired input]")
   print("sorter scan | show | preview | once | run")
   print("sorter input <name>")
   print("sorter output <name> <rules...>")
   print("sorter remove <name>")
   print("sorter trigger <side> (default back)")
   print("Rules: minecraft:stone #c:ores create:* *")
+  print("Groups: @rocks @minerals @organic")
 end
