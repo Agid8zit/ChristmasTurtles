@@ -32,6 +32,28 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Vein mining and floppy maps (Miner 1.7)
+
+Upgrade at the dock by replacing only `miner.lua`. Keep both `ct-miner` checkpoint files. If chunk mode is already configured, **do not repeat setup**. Confirm the saved dock with `miner chunk`. New chunk setup clears the trail and settings along with the job.
+
+With the turtle idle and chunk mode configured, run `miner ore on`. Bring a pick, fuel, filler and at least two free slots. Use `miner ore limit 8` for a short trial. Continue with your usual stairs or mine command. Total stair depth is measured from the dock.
+
+* Before sealing exposed floors, sides and roofs, the turtle checks for ore. It follows face-connected blocks with the same block ID, retraces the branch, then patches the entrance. It mines ordinary blocks directly in the planned cut as usual. Ignoring an ore suppresses side trips only.
+* The default limit is 64 extra blocks per search, within 12 blocks of the entrance measured along the three axes combined. The miner reserves return fuel for the detour and main route. Detours stay inside the dock chunk and avoid recorded passages. A horizontal tunnel may leave that chunk. Exploration can stop early for low fuel, limited space or obstructions. Remaining ore may be sealed behind the patch.
+* `miner ore status` shows settings and extra blocks mined. Use `miner ore off`, `miner ore limit 64`, `miner ore ignore minecraft:coal_ore`, `miner ore allow namespace:block` or `miner ore default namespace:block`. Rules match exact IDs. Common ore names, ancient debris and common c/forge ore tags are recognized. Only allow blocks you are happy to excavate.
+* If return travel is blocked, clear the obstruction or add fuel and use `miner resume`. It unwinds a saved detour first. An uncertain movement checkpoint still requires manual recovery.
+
+#### Dock to monitor
+
+1. Install the same `miner.lua` on the turtle and the display computer. Place a disk drive beside the docked turtle, leaving the chest behind and the dig direction clear. Insert a dedicated writable floppy. Use one accessible mounted disk per machine.
+2. On the turtle, run `miner export on` once for automatic snapshots after unloading. Run `miner export` to write immediately or retry after a missed transfer. Wait for **Map written** before removing the disk. `miner export off` disables automatic export.
+3. Attach a drive and monitor to the computer. Run `miner watch` and insert the disk. The computer checks every three seconds. Return the floppy to the turtle drive after import. A shared drive visible to both can stay in place. The watcher occupies its terminal, so use a separate computer or a separate tab on an advanced computer if the sorter is running.
+4. Use `miner display` for a single redraw or `miner display -10` for a horizontal slice at Y=-10. The watcher also accepts a Y level. With space available, the receiver keeps the latest snapshot in `/ct-last-map.txt` for viewing after disk removal. A terminal works without a monitor. On the turtle use `miner map` or `miner map -10` to view local history.
+
+The map shows the last upload. **T** marks the turtle, **D** the dock, **.** visited columns and **\*** mined ore locations. The turtle symbol takes precedence at the dock. North is up in chunk mode and forward is up for straight routes. The scale is blocks per character. The all-level view overlays heights. Ore counts refer to recorded block positions, regardless of item drops.
+
+History begins with 1.7 movement. Each export replaces only `ct-map.txt` and uses `ct-map.txt.tmp` during transfer. No programs run from the disk. A missing or full disk leaves history on the turtle. The local `/ct-trail` stops growing near 192 KiB or when free space falls below 64 KiB. Archive it before running `miner map clear` at idle. This clears map history while keeping the navigation checkpoints.
+
 ### Turning stairs inside one chunk (Miner 1.6)
 
 Set this up **once**, with the turtle back on its dock block facing the dig direction and the deposit chest behind it. Use the turtle's X Y Z and one of `north`, `east`, `south`, `west`. The optional last number protects the opening of a previous straight staircase from being sealed. Omit it for a fresh site.
