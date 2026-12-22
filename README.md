@@ -33,7 +33,7 @@ The miner digs repeated gravel or sand in the way and clears loose falling mater
 
 The miner records the path through a partially finished slice and uses a shorter lane through completed slices. Each outward move must leave enough fuel for the recorded route home plus 16 moves. It uses only coal, charcoal and coal blocks, checking each fuel with the turtle API. It never draws from the deposit chest. Keep the chest's output face accessible and leave room for spoils.
 
-**Miner 1.1** records the quantities on board before each departure, grouped by item ID and the available NBT hash. It keeps up to those quantities and deposits the net gain, including newly mined fuel and patching blocks. For example, starting with 32 cobblestone, placing 8 and collecting 21 leaves 32 on board and deposits 13. Remove old loot before starting a new trip so it does not count as supplies. A trip already underway on v1 uses the old retention policy for its first return. Run `miner version` to check the installed build.
+**Miner 1.2** keeps the three fullest stacks of cobblestone and cobbled deepslate combined for patching, including newly mined blocks. Extra stacks go into the chest. For other items, including fuel, it records quantities before departure by item ID and available NBT hash and deposits the net gain. Remove old loot before starting a new trip so it does not count as supplies. A trip already underway on v1 keeps all fuel for its first return. Run `miner version` to check the installed build.
 
 The dock report shows how many items moved and which transfers were blocked. Clear space or adjust filters and run `miner resume` to retry. Use `miner status` to see the job's total deposited count.
 
