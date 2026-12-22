@@ -10,7 +10,29 @@ Download [sorter.lua](central/sorter.lua) at the central computer's CraftOS prom
 wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/sorter.lua sorter.lua
 ~~~
 
-If the file already exists, back it up before replacing it. Routing settings live separately in `/sorter.cfg`. The sorter is self-contained. Start with a barrel on the left, another on the right and a button or redstone line behind the computer. Put cobblestone and dirt into the left barrel.
+If upgrading from v1, stop the running program with Ctrl+T and run `move sorter.lua sorter-v1.lua` before downloading. Choose another backup filename if that one exists. The Lua file is self-contained. Your routes are stored separately in `/sorter.cfg`.
+
+### Four double chests and a universal input (v2)
+
+| Wired name | Rule | Contents |
+|---|---|---|
+| `minecraft:chest_0` | `@rocks` | Stone, gravel, dirt, sand and common Create stone |
+| `minecraft:chest_1` | `@minerals` | Ores, raw and crushed metals, coal, ingots, nuggets, gems, dusts and plates |
+| `minecraft:chest_2` | `@organic` | Logs, planks, plants, seeds, crops and food |
+| `minecraft:chest_3` | `*` | Everything else |
+
+1. Leave the Sophisticated Storage input beside the computer. Connect a wired modem to an exposed face of that chest, connect it to the same cable as the outputs and activate the modem. Check its announced name. CC's direct sides and wired peripherals cannot transfer across those two address spaces.
+2. Run `sorter setup`. It requires the four exact output names above. When only the direct input is available, it previews the contents of `left` without saving routes. With a unique wired candidate it proposes that input. If several match, use `sorter setup sophisticatedstorage:chest_0` with the actual network name. Type `y` only after checking the proposal. Do not assign two names for the same container.
+3. Setup keeps the trigger side and replaces all routes. The previous configuration, if present, is backed up to `/sorter-before-setup.cfg` on each confirmed setup. Use `sorter show` to review. Setup never moves items.
+4. Deposit a small sample and run `sorter preview`, then `sorter once`. Check the results. Run `sorter run` to wait for redstone on the back by default. A rising signal requests a pass. A held signal does not repeat. The turtle can pulse the line after unloading.
+
+To move the input, use `sorter remove <old-name>` followed by `sorter input <new-name>` if the network name changes. Add a second input with another `sorter input`. To expand a category, use e.g. `sorter output minecraft:chest_4 @rocks` for another wired chest. Do not rerun setup to expand custom routes.
+
+Preset groups recognize item tags and their subgroups, plus selected item IDs. For example, `c:raw_materials/aluminum` counts as minerals. Group overlap resolves in order of minerals, organics, then rocks. Untagged items may land in miscellaneous. To override one, include its exact ID alongside the existing group, e.g. `sorter output minecraft:chest_1 @minerals example:crystal`.
+
+### Alternative two-barrel test without wiring
+
+Start with an unconfigured sorter, a barrel on the left, another on the right and a button or redstone line behind the computer. Put cobblestone and dirt into the left barrel.
 
 ~~~text
 sorter scan
@@ -36,7 +58,7 @@ Put more cobblestone in the input. Start with the signal low, run `sorter run` a
 - `sorter output right *` assigns a catch-all for otherwise unmatched items.
 - `sorter remove left` forgets a device without moving its contents. Remove before switching roles.
 
-Exact item IDs beat tags, then namespaces, then catch-all. Equally specific outputs provide overflow in registration order. Updating an output moves it to the end. Blocked items stay in the input rather than slipping into a broader category. The program routes deposits only. It leaves existing output slots alone.
+Priority goes from exact item IDs to explicit tags, namespaces, preset groups and finally catch-all. Equally specific outputs provide overflow in registration order. Updating an output moves it to the end. Blocked items stay in the input rather than slipping into a broader category. The program routes deposits only. It leaves existing output slots alone.
 
 ### Wired storage and AE2
 
