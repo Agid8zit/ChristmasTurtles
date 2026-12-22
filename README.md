@@ -14,7 +14,8 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 | Command | What it does |
 |---|---|
-| `miner stairs 3` | Cuts a one-wide descending staircase with three clear cells per column. Each step goes one forward and one down. It returns to the starting block, unloads and faces forward. |
+| `miner stairs 3` | Cuts three descending steps, each one wide and four blocks high. Each step goes one forward and one down. It returns to the starting block, unloads and faces forward. |
+| `miner raise` | Raise the ceiling along the entire registered staircase to four blocks. Use `miner raise 3` to work on just the first three steps from the dock. |
 | `miner dock 77` | Calibrate the dock to the Y coordinate of the turtle block. The initial default is Y=77. |
 | `miner route` | Show the route, choose Y or depth, enter dimensions and confirm. Enter at the first prompt exits. |
 | `miner route show` | Show built steps, selected target, additional steps and stair travel fuel without prompting. |
@@ -31,7 +32,13 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
-### Mining at multiple levels (Miner 1.4)
+### Stair clearance (Miner 1.5)
+
+New steps are four blocks high, including automatic extensions to a deeper mining level. Horizontal tunnels still use the height you specify. A job already in progress on an older version keeps its original dimensions until it finishes.
+
+At the original dock, run `miner route show` to check the recorded step count. If necessary, register the actual number of existing steps with `miner route <steps>`. Run `miner raise` to open the fourth row above those steps and patch holes along the new roof and upper sides. Bring up to three filler blocks per step for open areas. Check for structures above the old ceiling first. The turtle stops for obstructions in the lower three rows. It keeps your selected target level and returns to the dock. Repeating the command doesn't raise the roof beyond four blocks.
+
+### Mining at multiple levels
 
 The turtle starts and finishes at the chest. Its starting block is the local origin. It needs no GPS. Verify the actual Y of the **turtle block**, which may differ from the player's Y. Use `miner dock 77` once if your dock is at Y=77. This changes the reference height and clears the level selection. It does not move the turtle or change the physical stair count.
 
@@ -61,7 +68,7 @@ The dock is the turtle's original block, facing away from the chest. It is the l
 
 ### What gets sealed
 
-The turtle checks the outer floor, side walls and ceiling of the current passage. It patches air, water and lava there with cobblestone or cobbled deepslate. An in-bounds check prevents plugging any planned walkway cell. Neither end gets a cap. A completely exposed stair column costs eight filler blocks. An exposed rectangular slice costs twice the sum of width and height. The miner does not waterproof the open ends, replace waterlogged solids or guarantee a dry passage around flowing liquids.
+The turtle checks the outer floor, side walls and ceiling of the current passage. It patches air, water and lava there with cobblestone or cobbled deepslate. An in-bounds check prevents plugging any planned walkway cell. Neither end gets a cap. A completely exposed four-high stair column costs ten filler blocks. An exposed rectangular slice costs twice the sum of width and height. The miner does not waterproof the open ends, replace waterlogged solids or guarantee a dry passage around flowing liquids.
 
 The miner digs repeated gravel or sand in the way and clears loose falling material immediately above the roof before it can fall back in. That roof check can reach loose blocks above the nominal height. A blocked movement is retried without attacking entities. Bedrock, turtles and several common storage blocks stop the cut. These checks cannot identify every modded machine or player build. Keep all valuables outside the work area.
 
