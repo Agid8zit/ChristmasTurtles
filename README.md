@@ -10,7 +10,7 @@ Download [sorter.lua](central/sorter.lua) at the central computer's CraftOS prom
 wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/sorter.lua sorter.lua
 ~~~
 
-When upgrading, stop the running program with Ctrl+T and run `move sorter.lua sorter-old.lua` before downloading. Choose another backup filename if that one exists. The Lua file is self-contained. Your existing routes and trigger are preserved in `/sorter.cfg`. **Skip setup on an existing network**, especially if a modem has been renumbered.
+When upgrading, stop the running program with Ctrl+T and run `move sorter.lua sorter-old.lua` before downloading. Choose another backup filename if that one exists. The Lua file is self-contained. Upgrades preserve `/sorter.cfg`. Rerun setup to replace your input and output assignments.
 
 ### Teach and reorganize (v3)
 
@@ -36,17 +36,25 @@ With no dedicated mob-drop chest, the taught item goes to the wildcard chest. Wh
 
 Pause other inventory movers while reorganizing. Use storage-only outputs because reorg can extract from any configured output, including a connected machine buffer. A disconnect or interruption during transfers can leave a partial result. Check connections and preview again before resuming. Reorg runs manually only.
 
-### Four double chests and a universal input (v2)
+### Four double chests and a universal input (v3.1)
+
+For the layout with chests 1 through 4, the explicit command is:
+
+~~~text
+sorter setup sophisticatedstorage:chest_0 4 1 2 3
+~~~
+
+The four numbers select the vanilla chest suffixes for rocks, minerals, organics and miscellaneous, in that order. Substitute any four distinct connected chest numbers. With no numbers supplied, setup uses 0 for rocks if present, otherwise 4. The other three default to 1, 2 and 3.
 
 | Wired name | Rule | Contents |
 |---|---|---|
-| `minecraft:chest_0` | `@rocks` | Stone, gravel, dirt, sand and common Create stone |
+| `minecraft:chest_0` or `minecraft:chest_4` | `@rocks` | Stone, gravel, dirt, sand and common Create stone |
 | `minecraft:chest_1` | `@minerals` | Ores, raw and crushed metals, coal, ingots, nuggets, gems, dusts and plates |
 | `minecraft:chest_2` | `@organic` | Logs, planks, plants, seeds, crops and food |
 | `minecraft:chest_3` | `*` | Everything else |
 
 1. Leave the Sophisticated Storage input beside the computer. Connect a wired modem to an exposed face of that chest, connect it to the same cable as the outputs and activate the modem. Check its announced name. CC's direct sides and wired peripherals cannot transfer across those two address spaces.
-2. Run `sorter setup`. It requires the four exact output names above. When only the direct input is available, it previews the contents of `left` without saving routes. With a unique wired candidate it proposes that input. If several match, use `sorter setup sophisticatedstorage:chest_0` with the actual network name. Type `y` only after checking the proposal. Do not assign two names for the same container.
+2. Run `sorter setup` or the explicit command above. When only the direct input is available, it previews the contents of `left` without saving routes. With a unique wired candidate it proposes that input. If several match, supply the actual network name. Type `y` only after checking the proposal. Do not assign two names for the same container.
 3. Setup keeps the trigger side and replaces all routes. The previous configuration, if present, is backed up to `/sorter-before-setup.cfg` on each confirmed setup. Use `sorter show` to review. Setup never moves items.
 4. Deposit a small sample and run `sorter preview`, then `sorter once`. Check the results. Run `sorter run` to wait for redstone on the back by default. A rising signal requests a pass. A held signal does not repeat. The turtle can pulse the line after unloading.
 
