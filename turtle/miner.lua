@@ -1,9 +1,10 @@
--- ChristmasTurtles miner 1.4. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.5. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local t = assert(turtle, "Run on a mining turtle")
 local files = {"/ct-miner-a", "/ct-miner-b"}
 local reserve = 16
+local stairHeight = 4
 local fuel = {["minecraft:coal"]=true, ["minecraft:charcoal"]=true,
               ["minecraft:coal_block"]=true}
 local filler = {["minecraft:cobblestone"]=true, ["minecraft:cobbled_deepslate"]=true}
@@ -59,7 +60,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.4") return end
+if cmd=="version" then print("Miner 1.5") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -155,8 +156,9 @@ if cmd=="reset" and p1=="dock" then
   print("Job cleared. Start again from dock.")
   return
 end
-if not ({stairs=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
+if not ({stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner stairs <steps>")
+  print("miner raise [steps] - raise old ceilings")
   print("miner dock <Y> | miner route | miner test")
   print("miner route y|depth <value> [W H L]")
   print("miner route <built steps>|show|clear")
@@ -176,31 +178,38 @@ if cmd=="cancel" then
   print("Cancelled at dock")
   return
 end
-if cmd=="stairs" or cmd=="tunnel" or cmd=="mine" or cmd=="test" then
+if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" then
   assert(idle(),"Existing job: miner status")
   local built=s and s.routeDepth or 0
   local depth=selected or (s and s.target) or built
   local below=cmd=="mine" or cmd=="test"
   assert(not below or depth>0,"No saved stairs. Run miner route <steps>")
   assert(cmd~="test" or depth<=built,"Selected level not built. Use miner mine or choose a shallower level.")
+  local raising=cmd=="raise"
+  if raising then
+    assert(built>0 and not p2,"Usage: miner raise [steps], on saved stairs")
+    p1=number(p1 or built,built)
+    cmd="stairs"
+  end
   local stairs=cmd=="stairs"
   local w=(stairs or cmd=="test") and 1 or number(p1,128)
-  local h=stairs and 3 or cmd=="test" and 1 or number(p2,128)
+  local h=stairs and stairHeight or cmd=="test" and 1 or number(p2,128)
   local len=cmd=="test" and 0 or number(stairs and p1 or p3,stairs and 384 or 10000)
   assert(w*h<=1024,"Maximum 1024 blocks per slice")
   local nextTunnel
   if cmd=="mine" and depth>built then
     nextTunnel={w=w,h=h,len=len}
-    cmd,w,h,len="stairs",1,3,depth
+    cmd,w,h,len="stairs",1,stairHeight,depth
   end
   if cmd=="stairs" then
     assert(dockY-len>=-64,"Stairs would go below Y=-64")
-    depth=len
+    if not raising then depth=len end
   end
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
-     x=0,y=0,z=0,face=0,steps=0,d=cmd=="stairs" and math.min(built,len) or 0,a=0,i=0,goal=0}
+     raising=raising,x=0,y=0,z=0,face=0,steps=0,
+     d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
   save()
 else
   assert(s and s.mode~="cancelled" and s.mode~="done","No unfinished job")
@@ -222,7 +231,10 @@ local function plan()
   depth=(s.kind=="mine" or s.kind=="test") and (s.target or s.routeDepth) or 0
   route={F}
   if stairs then
-    add(D,1); add(U,2); add(D,2)
+    -- Preserve the exact route for resumed three-high jobs.
+    if s.raising then add(U,s.h-2)
+    else add(D,1); add(U,s.h-1) end
+    add(D,s.h-1)
   else
     for x=0,s.w-1 do
       if x>0 then add(R,1) end
@@ -392,7 +404,7 @@ local function patch(dir)
   assert(not inside(x,y,z),"Refusing to seal passage")
   -- A shallower branch shares cells with deeper steps. Never backfill them
   -- or an earlier tunnel where it meets a later staircase extension.
-  if x==0 and z<=s.routeDepth and y>=-z and y<=2-z then
+  if not stairs and x==0 and z<=s.routeDepth and y>=-z and y<stairHeight-z then
     return true
   end
   for _,cut in pairs(s.cuts or {}) do
@@ -432,6 +444,7 @@ local function patch(dir)
 end
 local function seal()
   local bottom=stairs and -s.z or -depth
+  if s.raising and s.y~=bottom+s.h-1 then return true end
   for _,dir in ipairs({D,U,L,R}) do
     if (dir==D and s.y==bottom) or (dir==U and s.y==bottom+s.h-1)
         or (dir==L and s.x==0) or (dir==R and s.x==s.w-1) then
@@ -454,7 +467,7 @@ local function step(dir,a,i,returning)
   local failures=0
   for _=1,64 do
     local occupied,b=inspect(dir)
-    if occupied and onStairs then
+    if occupied and (onStairs or (s.raising and y<s.h-1-z)) then
       return false,"Stair route blocked by "..b.name
     end
     if occupied and not fluid(b) then
