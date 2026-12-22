@@ -10,7 +10,31 @@ Download [sorter.lua](central/sorter.lua) at the central computer's CraftOS prom
 wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/sorter.lua sorter.lua
 ~~~
 
-If upgrading from v1, stop the running program with Ctrl+T and run `move sorter.lua sorter-v1.lua` before downloading. Choose another backup filename if that one exists. The Lua file is self-contained. Your routes are stored separately in `/sorter.cfg`.
+When upgrading, stop the running program with Ctrl+T and run `move sorter.lua sorter-old.lua` before downloading. Choose another backup filename if that one exists. The Lua file is self-contained. Your existing routes and trigger are preserved in `/sorter.cfg`. **Skip setup on an existing network**, especially if a modem has been renumbered.
+
+### Teach and reorganize (v3)
+
+The following example works with an existing `@organic` chest and a miscellaneous `*` chest. Teach changes future routing immediately. Reorg moves existing stock only when you specify `apply`.
+
+~~~text
+sorter show
+sorter teach minecraft:rotten_flesh @mobdrops
+sorter taught
+sorter reorg
+sorter reorg apply
+sorter run
+~~~
+
+With no dedicated mob-drop chest, the taught item goes to the wildcard chest. When a new empty chest is available, assign its actual network name using e.g. `sorter output minecraft:chest_5 @mobdrops`. Preview and apply again to move the mob drops out of miscellaneous. Setting an output replaces that chest's previous rules.
+
+- `sorter teach mod:item @group` assigns all stacks of that registry ID, including different data variants, to a group. Repeat to change the teaching. This overrides exact, tag, namespace and automatic rules. When no output has the group, the wildcard is used if present. When assigned storage is full, the remainder stays put.
+- `sorter taught` lists the saved dictionary. `sorter forget minecraft:rotten_flesh` restores normal classification. Taught rules survive reboot, upgrades and preset setup.
+- Custom groups work too. Use lowercase names such as `@vinery`. Teach items individually and assign the group to an output. Check spelling because a new name creates a separate group.
+- Optional automatic groups include `@mobdrops`, `@wood`, `@agriculture`, `@food`, `@utilities`, `@construction`, `@ores`, `@metals`, `@soil` and `@geology`. These recognize common tags and selected IDs. Add them to outputs to split the original broad groups. For example, tools like torches, bowls and chests fall under `@utilities`, while glass falls under `@construction`. Unrecognized modded drops can be taught.
+
+**Reorg scope.** `sorter reorg` and `sorter reorg preview` show proposed transfers among configured outputs. Inputs and unregistered inventories stay untouched. Unmatched stacks and stacks already in any correct overflow partner stay in place. The preview does not reserve space. `sorter reorg apply` scans current contents again and moves items directly between outputs. It checks all configured outputs are present first. It retries blocked transfers after progress, up to one pass per output. Two completely full chests may need you to clear space. No items are deliberately dropped or staged in the input.
+
+Pause other inventory movers while reorganizing. Use storage-only outputs because reorg can extract from any configured output, including a connected machine buffer. A disconnect or interruption during transfers can leave a partial result. Check connections and preview again before resuming. Reorg runs manually only.
 
 ### Four double chests and a universal input (v2)
 
@@ -58,7 +82,7 @@ Put more cobblestone in the input. Start with the signal low, run `sorter run` a
 - `sorter output right *` assigns a catch-all for otherwise unmatched items.
 - `sorter remove left` forgets a device without moving its contents. Remove before switching roles.
 
-Priority goes from exact item IDs to explicit tags, namespaces, preset groups and finally catch-all. Equally specific outputs provide overflow in registration order. Updating an output moves it to the end. Blocked items stay in the input rather than slipping into a broader category. The program routes deposits only. It leaves existing output slots alone.
+For items without a teaching, priority goes from exact item IDs to explicit tags, namespaces, narrow groups, broad groups and finally catch-all. Equally specific outputs provide overflow in registration order. Updating an output moves it to the end. Blocked items stay in the source. Ordinary `once` and `run` passes only route deposits.
 
 ### Wired storage and AE2
 
