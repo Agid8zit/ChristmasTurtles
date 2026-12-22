@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.7. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.7.1. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -177,7 +177,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.7") return end
+if cmd=="version" then print("Miner 1.7.1") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -720,9 +720,13 @@ local function falling(b)
     or b.name=="minecraft:red_sand" or b.name:match("_concrete_powder$")
     or (b.tags and b.tags["minecraft:sand"])
 end
+local lights={
+  ["minecraft:torch"]="minecraft:torch",["minecraft:wall_torch"]="minecraft:torch",
+  ["minecraft:soul_torch"]="minecraft:soul_torch",["minecraft:soul_wall_torch"]="minecraft:soul_torch"
+}
 local function protected(b)
   local id=b.name
-  return id=="minecraft:bedrock" or id:match("^computercraft:")
+  return id:match("torch$") or id=="minecraft:bedrock" or id:match("^computercraft:")
     or id:match("^sophisticatedstorage:") or id:match("^ae2:")
     or id:match("chest$") or id:match("barrel$") or id:match("shulker_box$")
     or id:match("furnace$") or id=="minecraft:spawner" or id=="minecraft:hopper"
@@ -897,6 +901,79 @@ local function seal()
   end
   return true
 end
+-- Only cut one ordinary wall block. Never excavate through the recess.
+local wall={}
+for _,id in ipairs({"stone","deepslate","tuff","andesite","diorite","granite",
+    "dirt","calcite","sandstone","netherrack","blackstone","basalt",
+    "cobblestone","cobbled_deepslate"}) do wall["minecraft:"..id]=true end
+local function supply(name)
+  for k=1,16 do
+    local item=t.getItemDetail(k)
+    if item and (item.name==name or (not name and filler[item.name])) then return k end
+  end
+end
+local function closeRecess()
+  local dir=s.recess
+  local ok,b=inspect(dir)
+  if not ok or fluid(b) then
+    for _=1,3 do
+      local slot=supply()
+      if not slot then break end
+      t.select(slot)
+      t.place()
+      ok,b=inspect(dir)
+      if ok and not fluid(b) then break end
+      sleep(0.2)
+    end
+    if not ok or fluid(b) then
+      stop("Open torch recess! Seal it or add cobble, then miner resume")
+    end
+  end
+  local placed=s.light and lights[b.name]==s.light.name
+  if placed then s.light=nil end
+  s.recess=nil
+  save()
+  return placed
+end
+local function inset(dir,name)
+  if s.light.tried[dir] then return false end
+  local x,z=s.x+dx[dir],s.z+dz[dir]
+  if passage(x,s.y,z) or (x==0 and z==-1 and s.y==0) then return false end
+  if s.chunk and not allowed(x,s.y,z) then return false end
+  if not supply(name) or not supply() or not space() then return false end
+  local ok,b=inspect(dir)
+  if not ok or not wall[b.name] or (b.state and b.state.waterlogged) then return false end
+  s.light.tried[dir]=true
+  s.recess=dir
+  save()
+  if t.dig() then
+    -- Check promptly for water, then allow time for slower lava ticks.
+    for _=1,10 do
+      sleep(0.2)
+      ok,b=inspect(dir)
+      if ok then break end
+    end
+    if not ok then
+      local slot=supply(name)
+      if slot then
+        t.select(slot)
+        t.place()
+        sleep(0.4)
+      end
+    end
+  end
+  return closeRecess()
+end
+local function relocate()
+  local light=s.light
+  if not light or light.x~=s.x or light.y~=s.y or light.z~=s.z then return end
+  local face=s.face
+  local placed=inset((light.dir+R)%4,light.name) or inset((light.dir+L)%4,light.name)
+  turn(face)
+  print(placed and "Torch inset" or "No safe recess. Carrying torch")
+  s.light=nil
+  save()
+end
 local function step(dir,a,i,returning)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
   assert(inside(x,y,z),"Outside planned excavation")
@@ -910,10 +987,20 @@ local function step(dir,a,i,returning)
   local failures=0
   for _=1,64 do
     local occupied,b=inspect(dir)
-    if occupied and (onStairs or (s.raising and y<s.h-1-(s.d+1))) then
+    if occupied and lights[b.name] and s.kind~="test" then
+      if not space() then return false,returning and "Make room for torch" or "unload" end
+      local forward=heading
+      if stairs or a<=2*depth and i==0 then
+        local k=i>0 and s.d+1 or math.ceil(a/2)
+        forward=path[k].dir
+      end
+      local dug,err=t["dig"..tail]()
+      if not dug then return false,err or "Cannot collect torch" end
+      s.light={x=x,y=y,z=z,name=lights[b.name],dir=forward,tried={}}
+      save()
+    elseif occupied and (onStairs or (s.raising and y<s.h-1-(s.d+1))) then
       return false,"Stair route blocked by "..b.name
-    end
-    if occupied and not fluid(b) then
+    elseif occupied and not fluid(b) then
       if protected(b) or (returning and not falling(b)) then
         return false,"Blocked by "..b.name
       end
@@ -924,7 +1011,7 @@ local function step(dir,a,i,returning)
       if falling(b) then sleep(0.45) end
     else
       local ok,err=act(action,x,y,z,s.face,a,i)
-      if ok then return true end
+      if ok then relocate(); return true end
       failures=failures+1
       if failures>=6 then return false,err or "Movement blocked" end
       sleep(0.4)
@@ -959,6 +1046,8 @@ end
 local function must(ok,err)
   if not ok then status(); stop(err..". Fix obstruction/supplies, then miner resume") end
 end
+if s.recess then closeRecess() end
+relocate()
 if s.vein then
   finishVein()
   if cmd=="home" then must(seal()) end
