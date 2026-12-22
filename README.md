@@ -32,6 +32,24 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Turning stairs inside one chunk (Miner 1.6)
+
+Set this up **once**, with the turtle back on its dock block facing the dig direction and the deposit chest behind it. Use the turtle's X Y Z and one of `north`, `east`, `south`, `west`. The optional last number protects the opening of a previous straight staircase from being sealed. Omit it for a fresh site.
+
+~~~text
+miner chunk -3753 77 -603 west 32
+~~~
+
+Typing `NEW` at the prompt discards the current job, route count and tunnel map. The turtle starts counting the new path from zero and checks the shared steps again as it goes. The old 32-step run remains in the world. The miner can dig obstructions while checking those first steps. Keep builds clear. Use `miner chunk off` and confirm to start over with straight stairs.
+
+1. Run `miner chunk plan 87` for a preview to Y=-10 without moving. Use `miner chunk` alone for the built path.
+2. Run `miner stairs 8` to try the first turn. From this dock it descends west six steps to (-3759, 71, -603), then north two to (-3759, 69, -605). It returns to unload.
+3. Run `miner test` for a round trip without digging. Run `miner stairs 87` to extend to the full depth. Use `miner resume` after supply stops.
+
+The stair path follows the inner perimeter with a one-block margin for walls. It turns right unless the first corner requires a left turn. The miner tracks depth automatically in this mode. Numeric registration with `miner route 32` is for straight stairs only. The coordinates are manual and there is no GPS correction or chunk loading.
+
+**Horizontal tunnels can leave the chunk.** A mine continues in the direction of arrival at its selected step, with width to the right. Check the direction with `miner route y -10` before choosing dimensions. A standalone `miner tunnel` starts in the original dock direction. Keep the working area loaded.
+
 ### Stair clearance (Miner 1.5)
 
 New steps are four blocks high, including automatic extensions to a deeper mining level. Horizontal tunnels still use the height you specify. A job already in progress on an older version keeps its original dimensions until it finishes.
@@ -56,7 +74,7 @@ The miner saves each completed step and switches from stairs to tunnelling on th
 
 The miner leaves intersections with recorded passages open when patching. Watch for openings in floors over descending stairs. Branches separated by three levels with three blocks of height touch directly, with no solid layer between them. Use four levels of separation for a one-block divider. New builds remember completed slices. Older checkpoints can provide only their most recent tunnel.
 
-### Registering and testing existing stairs
+### Registering and testing existing straight stairs
 
 The dock is the turtle's original block, facing away from the chest. It is the local origin. The second starting point is the bottom of one straight staircase. This uses relative movement without GPS. The turtle checks for the expected chest type behind it, but cannot distinguish two identical docks or detect a wrong step count in an open cave.
 
