@@ -32,6 +32,18 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Companion staircase (Miner 1.8)
+
+Start with the turtle idle at the original dock facing the original dig direction. Keep the existing checkpoint files. There is no need to run chunk setup again.
+
+1. Run `miner branch left` to select the new staircase. This command only changes the selection. It requires an existing right-turn chunk staircase built at least to the first corner and enough room for the inner loop.
+2. Run `miner chunk plan match` to preview the turns and landing at the other branch's deepest completed step.
+3. At the west-facing dock (-3753, 77, -603), try `miner stairs 8`. The turtle follows the six existing westward steps to Y=71, turns south and cuts two more steps. Check the return with `miner test`.
+4. Run `miner stairs match` to extend the selected staircase to the other branch's depth and return. This uses the full built depth even if the other branch has a shallower mining target. Use `miner resume` for supply stops.
+5. Use `miner branch right` to return to the original route. Use `miner branch show` to check which is selected and how far each is built. The selection persists across jobs. Switch only when idle at the dock.
+
+The left branch turns the opposite way and then follows a smaller loop two blocks inside the original perimeter. This keeps the two descending paths from crossing. Each branch remembers its own mining level and tunnel locations. The dock, map, ore settings and inventory are shared. Horizontal excavations can still intersect stairs or leave the chunk. Preview the landing and check nearby builds before starting a tunnel.
+
 ### Recessed torches (Miner 1.7.1)
 
 When a regular or soul torch occupies the movement path, the miner collects it and steps into its former position. It tries to inset the torch one block into the right wall, then the left. This works on mining trips and travel along saved stairs. The no-dig command `miner test` still turns back at obstacles. Redstone torches remain protected.
