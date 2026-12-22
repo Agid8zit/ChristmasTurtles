@@ -1,4 +1,4 @@
--- ChristmasTurtles sorter v3. Existing v2 routes work without running setup.
+-- ChristmasTurtles sorter v3.1. Setup accepts renumbered wired chests.
 local cmd, name = ...
 local args = {...}
 local config = "/sorter.cfg"
@@ -322,8 +322,20 @@ local function setup()
   local saved = cfg
   cfg = {inputs={}, outputs={}, trigger=saved.trigger, taught=saved.taught}
   local reserved = {}
+  local prefix = "minecraft:chest_"
+  local ids = {"0","1","2","3"}
+  if args[3] then
+    assert(#args==6, "setup <input> <rocks> <minerals> <organic> <misc>")
+    for i=1,4 do
+      assert(args[i+2]:match("^%d+$"), "Use four chest numbers, e.g. 4 1 2 3")
+      ids[i]=args[i+2]
+    end
+  elseif not inventory(prefix.."0") and inventory(prefix.."4") then
+    ids[1]="4"
+  end
   for i,rule in ipairs({"@rocks","@minerals","@organic","*"}) do
-    local target = "minecraft:chest_" .. (i-1)
+    local target = prefix .. ids[i]
+    assert(not reserved[target], "Duplicate output: "..target)
     assert(inventory(target), "Missing " .. target .. ". Check sorter scan")
     reserved[target] = true
     cfg.outputs[i] = {name=target, rules={rule}}
@@ -398,7 +410,8 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end)
 else
-  print("Sorter v3: sorter setup [wired input]")
+  print("Sorter v3.1: sorter setup [wired input]")
+  print("Optional chest IDs: rocks minerals organic misc")
   print("sorter teach mod:item @group")
   print("sorter forget mod:item | sorter taught")
   print("sorter reorg [preview|apply]")
