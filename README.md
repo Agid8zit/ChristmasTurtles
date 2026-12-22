@@ -32,6 +32,12 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Recessed torches (Miner 1.7.1)
+
+When a regular or soul torch occupies the movement path, the miner collects it and steps into its former position. It tries to inset the torch one block into the right wall, then the left. This works on mining trips and travel along saved stairs. The no-dig command `miner test` still turns back at obstacles. Redstone torches remain protected.
+
+Carry cobblestone or cobbled deepslate and leave room for drops. The miner only cuts common solid wall materials outside the planned passage. It checks the opening for two seconds before placement, then verifies the torch. If water or lava enters or placement fails, it attempts to seal the opening. If sealing fails, supply filler or close the hole manually and run `miner resume`. If neither side works, the collected torch travels back with the cargo. Slow fluid updates can still arrive after the check.
+
 ### Vein mining and floppy maps (Miner 1.7)
 
 Upgrade at the dock by replacing only `miner.lua`. Keep both `ct-miner` checkpoint files. If chunk mode is already configured, **do not repeat setup**. Confirm the saved dock with `miner chunk`. New chunk setup clears the trail and settings along with the job.
