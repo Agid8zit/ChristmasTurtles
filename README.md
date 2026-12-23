@@ -32,6 +32,21 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Clear a room inside the dock chunk (Miner 1.9)
+
+Use this mode for a single open level. Start idle at the dock, with chunk mode configured and stairs already built to the requested Y. Either branch can reach the same room. Choose one and run the job once.
+
+~~~text
+miner branch show
+miner room -10 3 plan
+miner room -10 3
+~~~
+
+* The arguments are the absolute Y of the lowest air block and the height (1 to 16). The example clears Y=-10 through -8. The floor underfoot stays at Y=-11. The optional `plan` prints dimensions and reachable column count without moving or changing the saved job. It uses the recorded geometry and cannot see unknown builds or bedrock.
+* The turtle sweeps the 14 by 14 interior, leaving the outside ring for walls and sealing. It reserves columns overlapping the stairways, including their floors, ceilings and space for future extensions. From the west-facing dock at (-3753, 77, -603) the example covers 180 columns or 540 positions including any existing air. Check for unrecorded builds first. Ordinary construction blocks inside the footprint can be mined.
+* Ore in the cut is collected. Side trips for veins and wall digging for torch recesses are disabled for this job. The miner still collects obstructing regular torches, handles falling material and patches exposed boundaries. Bring fuel and up to three stacks of cobblestone or cobbled deepslate. Keep the dock chunk loaded.
+* The turtle returns through cleared columns and the selected staircase for unloading. It resumes automatically after routine unloads. Check `miner status` after a stop, resolve supply or obstruction problems, then use `miner resume`. It returns to the dock after finishing one level. Running the room command again starts a fresh sweep.
+
 ### Companion staircase (Miner 1.8)
 
 Start with the turtle idle at the original dock facing the original dig direction. Keep the existing checkpoint files. There is no need to run chunk setup again.
