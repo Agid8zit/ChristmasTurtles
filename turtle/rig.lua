@@ -1,0 +1,93 @@
+-- Portable wired modem switch for Create 6.0.10 + Create Connected 1.3.4.
+-- At start the turtle occupies the future gap, looking at the full modem.
+local mode,extra=...
+local t=assert(turtle,"Run on a mining turtle")
+local modem="computercraft:wired_modem_full"
+local parts={"create:deployer","create_connected:kinetic_battery"}
+local right={north="east",east="south",south="west",west="north"}
+local function check(id)
+  local ok,b=t.inspect()
+  assert(ok and b.name==id,"Expected "..id.." in front")
+  return b.state
+end
+local function sharing()
+  local on=check(modem).peripheral
+  assert(type(on)=="boolean","Cannot read sharing state")
+  return on
+end
+local function put(k)
+  assert(not t.inspect(),"Placement space occupied")
+  t.select(k)
+  assert(t.place())
+  sleep(0.25)
+  return check(parts[k])
+end
+local function take(k)
+  check(parts[k])
+  t.select(k)
+  assert(t.dig())
+  local item=t.getItemDetail(k)
+  assert(item and item.name==parts[k],"Check recovered part "..k)
+end
+local function turnR() assert(t.turnRight()) end
+local function turnL() assert(t.turnLeft()) end
+local function move()
+  assert(not t.inspect(),"Travel space occupied")
+  assert(t.forward())
+end
+local function run()
+  assert(not extra and (mode=="fit" or mode=="on" or mode=="off" or mode=="status"),
+         "rig status | fit | on | off")
+  local before=sharing()
+  print("Sharing",before and "on" or "off")
+  if mode=="status" or (mode~="fit" and before==(mode=="on")) then return end
+  local fuel=t.getFuelLevel()
+  assert(fuel=="unlimited" or fuel>=6,"Need 6 fuel")
+  for _,side in ipairs(rs.getSides()) do
+    assert(not rs.getOutput(side),"Turn off turtle output: "..side)
+  end
+  for k,id in ipairs(parts) do
+    local item=t.getItemDetail(k)
+    assert(item and item.name==id and item.count==1,"Slot "..k..": one "..id)
+  end
+  -- Positive X is right of the starting pose, positive Z is behind.
+  turnR(); turnR()
+  local d=put(1) -- (0,1), front points back at the gap
+  print("Deployer",d.facing,"axis first",d.axis_along_first)
+  turnL(); move(); move(); turnR(); move(); turnR() -- (2,1), looking left
+  local b=put(2) -- (1,1), active shaft should point at the Deployer
+  print("Battery",b.facing,"level",b.level)
+  local horizontal=(d.facing=="north" or d.facing=="south")
+  local aligned=right[b.facing]==d.facing and d.axis_along_first==horizontal
+  local reason
+  if not aligned then reason="Check shaft and facing"
+  elseif b.power~=0 then reason="Battery has outside redstone"
+  elseif mode~="fit" then
+    -- At 64 RPM extension takes ~8 ticks. Cut power before a second use.
+    -- The modem is checked again after recovery. Never retry blindly.
+    local ok,err=pcall(function()
+      rs.setOutput("front",true)
+      sleep(0.85)
+    end)
+    rs.setOutput("front",false)
+    if not ok then error(err,0) end
+    sleep(0.4)
+  end
+  take(2)
+  move(); take(1)
+  turnR(); move(); turnL(); move(); turnR()
+  local after=sharing()
+  print("Back at gap. Sharing",after and "on" or "off")
+  if reason then error(reason,0) end
+  if mode=="fit" then
+    assert(before==after,"Sharing changed during dry run")
+    print("Fit OK. No pulse sent.")
+  else
+    assert(after==(mode=="on"),"No change. Check charge, target and timing")
+    print("Verified")
+  end
+end
+local slot=t.getSelectedSlot()
+local ok,err=pcall(run)
+t.select(slot)
+if not ok then error(err,0) end
