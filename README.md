@@ -34,6 +34,23 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Clear a layer to the chunk edges (Miner 1.10)
+
+Start idle at the original dock, facing the dig direction with the chest behind the turtle. Keep the existing checkpoints, chunk setup and staircase selection. Run the preview first.
+
+~~~text
+miner layer -10 4 plan
+miner layer -10 4
+~~~
+
+The first command previews the route without moving or saving a job. The second starts mining. The first number is the lowest air block's absolute Y. Height ranges from 1 to 16 and extends upward. This example clears Y=-10 through -7, leaving the floor at -11. The selected staircase must already reach -10. For an adjacent four-high layer below this one, preview `miner layer -14 4 plan` once the stairs reach -14.
+
+The miner searches the full 16 by 16 dock chunk. It reserves both staircase paths, supports, caps and room for extensions, plus the old straight exit where it intersects. The preview reports how many columns are reserved or unreachable from the selected landing. Either branch can be used. One run is enough when the preview reports zero unreachable columns. A previous room is swept again, including existing air.
+
+At (-3753, 77, -603) facing west the chunk spans X=-3760 through -3745 and Z=-608 through -593. Simulation from either branch at Y=-10 and height 4 covered 238 columns (952 positions) and reserved 18. The count includes air. Check for unrecorded buildings and hazards before excavating.
+
+**Open edges.** The turtle stays inside the chunk and leaves outward-facing edges unsealed. Water or lava may enter from neighboring chunks. Use `miner room` to retain a perimeter wall. Keep the dock chunk ticking for the entire job. The miner returns to unload, preserves the dock signal setting and supports `miner status` and `miner resume` after a stop. Vein excursions and torch recess digging are disabled during layer jobs.
+
 ### Clear a room inside the dock chunk (Miner 1.9)
 
 Use this mode for a single open level. Start idle at the dock, with chunk mode configured and stairs already built to the requested Y. Either branch can reach the same room. Choose one and run the job once.
