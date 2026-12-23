@@ -1,5 +1,5 @@
--- ChristmasTurtles sorter v3.1.1. Setup accepts renumbered wired chests.
-local version = "Sorter v3.1.1"
+-- ChristmasTurtles sorter v3.2. Optional wired dock relay.
+local version = "Sorter v3.2"
 local cmd, name = ...
 local args = {...}
 local config = "/sorter.cfg"
@@ -381,7 +381,23 @@ local function setup()
   print("Saved. Run sorter preview before sorter once.")
 end
 
+local function dock()
+  for _,n in ipairs(peripheral.getNames()) do
+    local kind=peripheral.getType(n)
+    if kind=="drive" then
+      local drive=peripheral.wrap(n)
+      print(n,"drive",drive.getMountPath() or "no data disk")
+    elseif kind=="redstone_relay" then
+      print(n,"relay top",tostring(peripheral.call(n,"getInput","top")))
+    elseif kind=="printer" or kind=="modem" or kind=="turtle" then
+      print(n,kind)
+    end
+  end
+  for _,n in ipairs(cfg.inputs) do print("IN",n,inventory(n) and "OK" or "missing") end
+end
+
 if cmd=="version" then print(version)
+elseif cmd=="dock" then dock()
 elseif cmd=="scan" then scan()
 elseif cmd=="setup" then setup()
 elseif cmd=="show" then show()
@@ -392,17 +408,52 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
   check()
   assert(#cfg.inputs>0 and #cfg.outputs>0, "Configure inputs and outputs first")
   if cmd~="run" then pass(cmd=="preview") return end
+  local relay
+  if name then
+    assert(name=="relay","sorter run [relay [name]]")
+    relay=args[3]
+    if not relay then
+      for _,n in ipairs(peripheral.getNames()) do
+        if peripheral.getType(n)=="redstone_relay" then
+          assert(not relay,"Multiple relays. Use sorter run relay <name>")
+          relay=n
+        end
+      end
+    end
+    assert(relay and peripheral.getType(relay)=="redstone_relay","Relay missing. Try sorter dock")
+    print("Listening on "..relay.." top")
+  end
   print("Waiting for rising signal on " .. cfg.trigger)
   local pending = false
+  local function request()
+    if pending then return end
+    pending=true
+    os.queueEvent("sorter_request")
+  end
+  local function watchRelay()
+    if not relay then while true do os.pullEvent("sorter_unused") end end
+    local high=false
+    local online=true
+    while true do
+      local ok,now=pcall(peripheral.call,relay,"getInput","top")
+      if ok then
+        if not online then print("Relay restored") end
+        if now and not high then print("Dock pulse") request() end
+        high=now
+      elseif online then
+        print("Relay offline. Check cable.")
+        high=false
+      end
+      online=ok
+      sleep(ok and 0.2 or 1)
+    end
+  end
   parallel.waitForAny(function()
     local high = redstone.getInput(cfg.trigger)
     while true do
       os.pullEvent("redstone")
       local now = redstone.getInput(cfg.trigger)
-      if now and not high and not pending then
-        pending = true
-        os.queueEvent("sorter_request")
-      end
+      if now and not high then request() end
       high = now
     end
   end, function()
@@ -413,7 +464,7 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
         pass(false)
       end
     end
-  end)
+  end,watchRelay)
 else
   print(version..": sorter setup [wired input]")
   print("Optional chest IDs: rocks minerals organic misc")
@@ -421,6 +472,7 @@ else
   print("sorter forget mod:item | sorter taught")
   print("sorter reorg [preview|apply]")
   print("sorter scan | show | preview | once | run")
+  print("sorter dock | run relay [name]")
   print("sorter input <name>")
   print("sorter output <name> <rules...>")
   print("sorter remove <name>")
