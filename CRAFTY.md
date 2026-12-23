@@ -1,4 +1,4 @@
-# Crafty 0.5 | Academy workshop
+# Crafty 0.5.1 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e77f5506430a9fb856b44f3a64895fdfef82a42d/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/891572d1007b3a7a123e2312bf72659cd1741013/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -80,7 +80,9 @@ Use one dedicated vanilla furnace with a sharing modem on Crafty's back network.
 crafty furnace scan
 ~~~
 
-This reads the visible slots. Expect one minecraft:furnace_N with three slots. If it is missing or has fewer slots, stop and check the modem and cable. The scan cannot prove that the server permits transfers. The first live order tests input slot 1, fuel slot 2 and output slot 3.
+The scan lists each distinct vanilla furnace on the back network and its visible slots. One matching furnace is selected automatically. With several, choose the intended furnace by the number after the underscore. For minecraft:furnace_0 run `crafty furnace use 0`. The choice persists in /crafty-furnace.txt. If it goes offline Crafty waits for a new selection. Use `crafty furnace use auto` to clear the saved choice.
+
+With zero matches check the furnace modem, sharing and cable. A material plan can still show requirements. Smelting needs a selected furnace with three visible slots. The scan cannot prove that the server permits transfers. The first live order tests input slot 1, fuel slot 2 and output slot 3.
 
 Put normal sand and coal or charcoal in network storage. Leave Crafty empty. Run the plan first, then make one glass block.
 
