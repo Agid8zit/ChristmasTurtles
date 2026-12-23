@@ -1,8 +1,39 @@
-# Stress distribution center | 0.1
+# Stress distribution center | 0.2
 
-This Creative trial keeps the generators running and switches two parallel machine branches. One dedicated CC computer reads two input chests and a Create Stressometer. It controls the branches with its left and right redstone outputs. The miner, sorter and Crafty do not need software changes.
+This Creative trial keeps the generators running and switches machine branches. The computer reads a Create Stressometer and watches input inventories. It can drive a named CC redstone relay or its own redstone outputs. The miner, sorter and Crafty do not need software changes.
 
-## Build the test stand
+## Wired relay and direct millstone
+
+Keep the Stressometer on the continuously rotating main shaft. Attach a sharing wired modem to the relay and a separate sharing modem to the millstone. Both must be on the computer's network. Use Create Connected Inverted Clutches. Stop any running meter with Ctrl+T. If upgrading, rename the old file first with `mv stress.lua stress01.lua`.
+
+~~~text
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/a98a97430954661872db4e8e4d9731110d70076e/central/stress.lua stress.lua
+stress scan
+~~~
+
+Look for redstone_relay_N, create:millstone_N with 10 slots and the gauge. With wheat in the mill, scan should show it in slot 1. The [Create millstone source](https://github.com/Creators-of-Create/Create/blob/mc1.21.1/dev/src/main/java/com/simibubi/create/content/kinetics/millstone/MillstoneBlockEntity.java) exposes one input followed by nine output slots. The controller ignores finished products. If the mill is absent, check the modem or monitor a dedicated input chest instead.
+
+Use the number after redstone_relay_ in place of 0 below. A full name also works. Confirm that the connected machines can turn safely. A test energizes one relay face for three seconds and measures peak SU increase. Faces are relative to the relay. Test the other face if needed.
+
+~~~text
+stress relay 0 test left
+stress relay 0 test right
+~~~
+
+Use the face that started the mill and the measured positive SU increase. Replace the example 128 below. If the increase is zero, check the clutch direction, power source, network splits and gauge location. Reload the mill if the test processed the input.
+
+~~~text
+stress relay 0 check left mill 128
+stress relay 0 run left mill 128
+~~~
+
+The short name mill finds one wired millstone. With several, give the full name such as create:millstone_2. A single branch can use any relay face. Only the specified face is changed. Ctrl+T requests shutdown. Use `stress relay 0 off left` to clear that output from the shell.
+
+For two branches, omit the face and list the left input and cost followed by the right input and cost. For example, `stress relay 0 run mill 128 13 256 8` watches the mill on the left and minecraft:chest_13 on the right with an eight-second drain. The left branch gets priority. Replace all example IDs and costs. The two-branch mode controls both left and right outputs. Use `stress relay 0 off` to clear both.
+
+Only run continuously switches outputs. Meter reads stress, scan lists peripherals, and check previews demand. If the relay disconnects, physically check its outputs because the computer may lose the ability to turn them off. The relay and mill tests passed in simulation. In-game verification is pending.
+
+## Alternative test stand using the computer's own outputs
 
 ~~~text
 Water wheels ---- main shaft ---- Stressometer
@@ -27,7 +58,7 @@ Computer right ---- isolated redstone line ---- B
 ## Measure the loads
 
 ~~~text
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/7e92f5e1004f828e748e4535948be28c2a658c34/central/stress.lua stress.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/a98a97430954661872db4e8e4d9731110d70076e/central/stress.lua stress.lua
 stress scan
 stress meter
 ~~~
