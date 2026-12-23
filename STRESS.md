@@ -1,5 +1,16 @@
 # Stress distribution center | 0.2
 
+## Paused Creative test | 23 December 2026
+
+**Confirmed in-game.** The computer reads the Stressometer. Two Create Connected Inverted Clutches are positioned on opposite sides of the relay. Adding items to the millstone while `stress meter` was running produced no signal. This is expected because the meter only displays readings.
+
+**Resume here.** A basic computer is sufficient. Version 0.2 adds relay control and direct millstone input monitoring. The code passed simulated tests. Installation in the world, millstone visibility, the relay ID, the face linked to the mill and its measured SU cost still need verification.
+
+1. Stop the meter with Ctrl+T if necessary. Install 0.2 using the commands below. Run `stress scan` with wheat in the mill. Record the relay name and confirm slot 1 contains wheat.
+2. Test one relay face at a time. Record which face spins the mill and the positive SU increase. The example ID 0, left face and 128 SU below are placeholders.
+3. Refill the mill if needed. Run the single-branch check and then run mode. Verify that input starts the mill and finished products alone leave it off after the drain delay.
+4. Add the second branch and test priority with both inputs occupied. A future color dashboard with mouse controls could use an advanced computer. The current controller does not require one.
+
 This Creative trial keeps the generators running and switches machine branches. The computer reads a Create Stressometer and watches input inventories. It can drive a named CC redstone relay or its own redstone outputs. The miner, sorter and Crafty do not need software changes.
 
 ## Wired relay and direct millstone
