@@ -1,4 +1,4 @@
--- Crafty 0.6.1 | ChristmasTurtles
+-- Crafty 0.6.2 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -276,22 +276,28 @@ end
 -- Resolve one vanilla slab recipe for this order. Prefer stocked slabs
 -- when they cover the barrel order, even if the planks are another wood.
 local function chooseTimber(stock)
-  local best,ready
-  local most,available=-1,0
+  local best,ready,alternative
+  local most,available,altCount=-1,0,0
   for species in ("oak spruce birch jungle acacia dark_oak mangrove cherry crimson warped bamboo"):gmatch("%S+") do
     local base="minecraft:"..species
     local planks=stock[base.."_planks"] or 0
     local slabs=stock[base.."_slab"] or 0
     if planks>most then best,most=base,planks end
     if slabs>available then ready,available=base,slabs end
+    if species~="spruce" and planks>altCount then alternative,altCount=base,planks end
+  end
+  local slabWood=best
+  if key=="barrel" and available>=2*batches then
+    slabWood=ready
+  elseif best=="minecraft:spruce" and alternative then
+    slabWood=alternative
   end
   producers[items.Y]=nil
-  items.y=best.."_planks"
-  items.Y=best.."_slab"
+  items.y=slabWood.."_planks"
+  items.Y=slabWood.."_slab"
   recipes.slabs[2]=items.Y
   producers[items.Y]="slabs"
-  if key=="barrel" and available>=2*batches then items.Y=ready.."_slab" end
-  return items.y
+  return best.."_planks"
 end
 local cells,need=layout(r)
 print(batches*r[3].." x "..(key=="slabs" and "wooden slabs" or r[2]))
@@ -367,6 +373,18 @@ local function buildPlan(name,count,stock)
     if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
   end
   if name=="barrel" or name=="slabs" then wood=chooseTimber(stock) end
+  if (name=="barrel" or name=="slabs") and items.y=="minecraft:spruce_planks" then
+    local missing=2*count-(stock[items.Y] or 0)
+    if name=="slabs" or missing>0 then
+      print("Spruce slab crafting paused (shelf).")
+      if name=="barrel" then
+        print("Supply "..missing.." more spruce slab(s)")
+        print("or "..3*math.ceil(missing/6).." other planks.")
+      else print("Supply non-spruce planks.") end
+      print("Nothing moved.")
+      return
+    end
+  end
   -- Keep produced charcoal separate from fuel already in storage. Plan
   -- ignition explicitly, never by recursively requesting its own fuel.
   local produced=0
@@ -608,11 +626,24 @@ local function craft(count,recipe,layout)
   if not loadGrid(count,layout) then return false end
   t.select(16)
   if not t.craft(0) then return abort("Recipe rejected by server.") end
+  local expected={}
+  for _,cell in ipairs(layout) do expected[cell.slot]=cell.id end
+  for slot=1,16 do
+    local actual=t.getItemDetail(slot)
+    if (actual and actual.name)~=expected[slot] or (actual and actual.count~=count) then
+      print("Slot "..slot.." expected "..(expected[slot] or "empty"))
+      print("Found "..(actual and actual.name or "empty"))
+      return abort("Grid changed. Craft cancelled.")
+    end
+  end
   if not t.craft(count) then return abort("Craft failed.") end
   -- Never return a finished item to the ingredient chest.
   local out=t.getItemDetail(16)
   if not out or out.name~=recipe[2] or out.count~=count*recipe[3] then
-    print("Unexpected result. Check turtle.")
+    print("Expected "..recipe[2])
+    print("Slot 16: "..(out and (out.count.." "..out.name) or "empty"))
+    if recipe==recipes.slabs then print("Input: "..items.y) end
+    print("Stopped. Check turtle.")
     return false
   end
   if dock then
@@ -702,7 +733,13 @@ local function run()
       local done=0
       while done<step.count do
         local count=math.min(step.count-done,math.floor(64/recipe[3]))
-        if not check(step.count-done) or not craft(count,recipe,cells) then
+        if recipe==recipes.slabs then count=1 end
+        if not check(step.count-done) then return end
+        if recipe==recipes.slabs and items.y=="minecraft:spruce_planks" then
+          print("Spruce slabs paused. Use other planks.")
+          return
+        end
+        if not craft(count,recipe,cells) then
           print("Stopped at "..step.name..". Check stock before retry.")
           return
         end
