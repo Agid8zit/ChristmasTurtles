@@ -1,4 +1,4 @@
-# Crafty 0.6.3 | Academy workshop
+# Crafty 0.6.4 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/34d6b7a1ae17b1974c1c150f9d17f58385edcb8e/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/24f154b8bc7b8e1231cdc72529ae559a8ce5346b/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -61,13 +61,14 @@ Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, 
 
 ## Workshop supplies
 
-For a vanilla Minecraft barrel, provide six matching vanilla planks and two ready-made wooden slabs of one type. Run `crafty dock plan barrel 1`. Check that the plan shows a barrel step without a slabs step, then run `crafty dock make barrel 1`. The standalone bench needs both components already prepared.
+Clutter No More 3.1.6 overrides the Minecraft barrel recipe in `data/clutternomore/recipe_fixes/minecraft/barrel.json`. Place a wooden trapdoor at the top center, leave the middle empty and fill the seven remaining positions with planks. The standalone bench needs both components supplied.
 
-**Slabs and stairs must already be in storage.** After a multiplayer slab order produced a Cluttered shelf, these building parts are reserved for manual crafting. Crafty checks stock before moving anything and reports missing pieces. The barrel sides and slabs may be different wood types. For three barrels, supply 18 matching vanilla planks and six matching vanilla wooden slabs. Clear any unexpected items from the turtle before retrying.
+Run `crafty dock plan barrel 1` then `crafty dock make barrel 1`. The dock can use stocked wooden trapdoors or make missing pairs. Starting with matching vanilla planks alone, one barrel costs 13 planks and leaves a spare trapdoor. Two barrels cost 20 planks. Three cost 33 and leave one spare. Crafty selects one vanilla wood type for the body and one for the trapdoors. Slabs and stairs remain stock-only ingredients for other recipes.
 
 | Recipe | One batch uses | Produces |
 |---|---|---|
-| barrel | 6 planks and 2 wooden slabs | 1 vanilla barrel |
+| barrel | 7 planks and 1 wooden trapdoor | 1 Minecraft barrel |
+| trapdoor | 6 matching vanilla planks | 2 wooden trapdoors |
 | sticks | 2 matching planks | 4 sticks |
 | panes | 6 plain glass blocks | 16 glass panes |
 | kelp | 1 dried kelp block | 9 dried kelp |
