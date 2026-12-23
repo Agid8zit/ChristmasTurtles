@@ -1,4 +1,4 @@
--- Crafty 0.3 | ChristmasTurtles
+-- Crafty 0.3.1 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local dock=cmd=="dock"
@@ -160,7 +160,7 @@ local function abort(reason)
   return false
 end
 local sources={}
-local function check(count)
+local function check(count,allowConversion)
   if cmd=="make" and not empty() then print("Empty turtle first.") return false end
   local totals={}
   sources={}
@@ -168,7 +168,8 @@ local function check(count)
     for _,name in ipairs(boxes) do
       local contents=modem.callRemote(name,"list")
       for slot,v in pairs(contents) do
-        if need[v.name] or (need[items.W] and v.name:match("_planks$")) then
+        if need[v.name] or (allowConversion and v.name==items.F)
+            or (need[items.W] and v.name:match("_planks$")) then
           totals[v.name]=(totals[v.name] or 0)+v.count
           local list=sources[v.name] or {}
           list[#list+1]={box=name,slot=slot,left=v.count}
@@ -200,15 +201,33 @@ local function check(count)
     for _,cell in ipairs(cells) do if cell.id==items.W then cell.id=best end end
   end
   local ready=true
+  local ingots=0
+  if allowConversion then
+    local required=need[items.N]*count
+    local loose=totals[items.N] or 0
+    local per=recipes.nuggets[3]
+    if loose<required then
+      ingots=math.ceil((required-loose)/per)
+      local available=totals[items.F] or 0
+      print("Loose nuggets: "..loose.."/"..required)
+      print("Convert "..ingots.." iron ingot(s) to "..ingots*per.." nuggets")
+      print("Spare nuggets: "..(loose+ingots*per-required))
+      if available<ingots then
+        print("Short "..(ingots-available).." minecraft:iron_ingot")
+        ready=false
+      end
+      totals[items.N]=loose+ingots*per
+    end
+  end
   for id,num in pairs(need) do
     local missing=num*count-(totals[id] or 0)
     if missing>0 then print("Short "..missing.." "..id) ready=false end
   end
-  return ready
+  return ready,ingots
 end
 
-local function loadDock(count)
-  for _,cell in ipairs(cells) do
+local function loadDock(count,layout)
+  for _,cell in ipairs(layout) do
     local remaining=count
     for _,src in ipairs(sources[cell.id]) do
       if remaining==0 then break end
@@ -263,15 +282,15 @@ local function loadBench(count)
   if not inventory("bottom") then return abort("Output missing.") end
   return true
 end
-local function craft(count)
+local function craft(count,recipe,layout)
   local loadGrid=dock and loadDock or loadBench
-  if not loadGrid(count) then return false end
+  if not loadGrid(count,layout) then return false end
   t.select(16)
   if not t.craft(0) then return abort("Recipe rejected by server.") end
   if not t.craft(count) then return abort("Craft failed.") end
   -- Never return a finished item to the ingredient chest.
   local out=t.getItemDetail(16)
-  if not out or out.name~=product or out.count~=count*yield then
+  if not out or out.name~=recipe[2] or out.count~=count*recipe[3] then
     print("Unexpected result. Check turtle.")
     return false
   end
@@ -289,14 +308,25 @@ local function craft(count)
 end
 
 local function run()
+  local ready,ingots=check(batches,dock and key=="alloy")
+  if not ready then return end
   if cmd=="plan" then
-    if check(batches) then print("Stock ready. Nothing moved.") end
+    print("Stock ready. Nothing moved.")
     return
+  end
+  -- Bound conversions by the original shortage, even if another worker
+  -- removes the nuggets between depositing and rescanning the network.
+  local rescan=ingots>0
+  while ingots>0 do
+    local count=math.min(ingots,math.floor(64/recipes.nuggets[3]))
+    if not craft(count,recipes.nuggets,{{id=items.F,slot=1}}) then return end
+    ingots=ingots-count
   end
   local done=0
   while done<batches do
     local count=math.min(batches-done,math.floor(64/yield))
-    if not check(batches-done) or not craft(count) then break end
+    if (rescan or done>0) and not check(batches-done) then break end
+    if not craft(count,r,cells) then break end
     done=done+count
     print("Delivered "..done*yield.."/"..batches*yield)
   end
