@@ -1,4 +1,4 @@
--- Crafty 0.4 | ChristmasTurtles
+-- Crafty 0.4.1 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local dock=cmd=="dock"
@@ -43,9 +43,14 @@ local items = {
   b="create:brass_sheet", h="create:brass_hand", e="create:electron_tube",
   g="create:golden_sheet", s="minecraft:stick", c="create:copper_sheet",
   u="minecraft:copper_ingot", f="create:fluid_pipe",
-  z="create:zinc_ingot", Q="create:polished_rose_quartz"
+  z="create:zinc_ingot", Q="create:polished_rose_quartz",
+  V="minecraft:glass", T="minecraft:dried_kelp_block", O="minecraft:cobblestone"
 }
 local recipes = {
+  sticks = {"W  W     ", "minecraft:stick", 4},
+  panes = {"VVVVVV   ", "minecraft:glass_pane", 16},
+  kelp = {"T        ", "minecraft:dried_kelp", 9, unpackFrom=items.T},
+  furnace = {"OOOO OOOO", "minecraft:furnace", 1},
   cable = {" S SRS S ", cc.."cable", 6},
   modem = {"SSSSRSSSS", items.M, 1},
   full = {"M        ", cc.."wired_modem_full", 1},
@@ -107,9 +112,11 @@ local processing={
   [items.g]="Press gold ingots",
   [items.P]="Sequenced assembly",
   [items.Q]="Polish rose quartz with sandpaper",
+  [items.V]="Smelt sand into clear glass",
+  [items.L]="Cook kelp in a furnace or smoker",
 }
 local raw={}
-for symbol in ("SDRFuzW"):gmatch(".") do raw[items[symbol]]=true end
+for symbol in ("SDRFuzWOT"):gmatch(".") do raw[items[symbol]]=true end
 local function reason(id)
   if processing[id] then return processing[id] end
   if raw[id] then return "Supply" end
@@ -147,6 +154,11 @@ if cmd=="gaps" then
       end
     end
   end
+  if not next(missing) then
+    print("No unknown crafting patterns.")
+    print("Some inputs still need processing.")
+    return
+  end
   print("Missing patterns and consumers")
   for id,names in pairs(missing) do
     table.sort(names)
@@ -160,7 +172,7 @@ if key=="casing" then
   print("mine the casing into the input.")
   return
 end
-if key then key=producers[key] or producers["create:"..key] or key end
+if key then key=producers[key] or producers["create:"..key] or producers["minecraft:"..key] or key end
 local r = recipes[key]
 if not r or (cmd~="make" and cmd~="plan") then
   if key then print("Unknown recipe: "..key) end
@@ -258,10 +270,18 @@ local function buildPlan(name,count,stock)
           if active[child] then error("Recipe loop: "..path.." -> "..child,0) end
           local per=recipes[child][3]
           local runs=math.ceil(missing/per)
-          expand(child,runs,path.." -> "..child)
-          stock[id]=runs*per-missing
-          extra[id]=stock[id]
-        else
+          -- Unpack available blocks first. Report any remaining shortage
+          -- in individual items so processing instructions stay accurate.
+          local block=recipes[child].unpackFrom
+          if block then runs=math.min(runs,stock[block] or 0) end
+          if runs>0 then
+            expand(child,runs,path.." -> "..child)
+            stock[id]=math.max(0,runs*per-missing)
+            extra[id]=stock[id]
+            missing=missing-runs*per
+          end
+        end
+        if missing>0 then
           short[id]=(short[id] or 0)+missing
           paths[id]=paths[id] or {}
           table.insert(paths[id],path.." needs "..missing)
