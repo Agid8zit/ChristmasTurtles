@@ -1,4 +1,4 @@
--- Crafty 0.5 | ChristmasTurtles
+-- Crafty 0.5.1 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -23,10 +23,15 @@ if dock then
   me=modem.getNameLocal()
   if not me then print("Enable sharing on back modem.") return end
   boxes={}
-  local machines={}
+  local machines,seen,other={},{},{}
   local found=false
   for _,name in ipairs(modem.getNamesRemote()) do
-    if name:match("^minecraft:furnace_%d+$") then machines[#machines+1]=name end
+    if name:match("^minecraft:furnace_%d+$") then
+      if not seen[name] then machines[#machines+1]=name end
+      seen[name]=true
+    elseif name:find("furnace",1,true) then
+      other[#other+1]=name
+    end
     if name:match("^minecraft:chest_%d+$") or
        name:match("^sophisticatedstorage:chest_%d+$") then
       boxes[#boxes+1]=name
@@ -34,7 +39,50 @@ if dock then
     end
   end
   table.sort(boxes)
+  table.sort(machines)
   print("Back "..me.." / "..#boxes.." chests")
+  if heated or cmd=="furnace" then
+    local file="/crafty-furnace.txt"
+    if cmd=="use" then
+      if key=="auto" then
+        if fs.exists(file) then fs.delete(file) end
+        print("Automatic selection restored.")
+        return
+      end
+      local chosen=key
+      if key and key:match("^%d+$") then chosen="minecraft:furnace_"..key end
+      if not seen[chosen] then
+        print("No match. Run crafty furnace scan")
+        print("Then crafty furnace use <ID>")
+        return
+      end
+      if modem.callRemote(chosen,"size")~=3 then print("Need a 3-slot furnace view.") return end
+      local f=assert(fs.open(file,"w"))
+      f.write(chosen)
+      f.close()
+      print("Saved "..chosen)
+      return
+    end
+    local saved
+    if fs.exists(file) then
+      local f=assert(fs.open(file,"r"))
+      saved=f.readAll()
+      f.close()
+    end
+    print("Furnaces on back: "..#machines)
+    if saved then
+      if seen[saved] then furnace=saved else print("Offline: "..saved) end
+    elseif #machines==1 then furnace=machines[1] end
+    if furnace then
+      print("Selected "..furnace)
+    elseif #machines>0 then
+      for _,v in ipairs(machines) do print(v) end
+      print("Choose: crafty furnace use <ID>")
+    else
+      print("Check furnace modem and cable.")
+    end
+    for _,v in ipairs(other) do print("Unsupported: "..v) end
+  end
   if not cmd or cmd=="scan" or cmd=="furnace" then
     if not heated and cmd~="furnace" then
       for _,name in ipairs(boxes) do print(name) end
@@ -48,14 +96,6 @@ if dock then
   end
   print((found and "Output " or "Missing ")..output)
   if not found or not cmd or cmd=="scan" then return end
-  if heated then
-    if #machines~=1 then print("Need one furnace. Try crafty furnace scan") return end
-    furnace=machines[1]
-    if modem.callRemote(furnace,"size")~=3 then
-      print("Need a 3-slot furnace view.") return
-    end
-    print("Using "..furnace)
-  end
 end
 local cc = "computercraft:"
 local items = {
@@ -221,7 +261,7 @@ if not r or (cmd~="make" and cmd~="plan") then
   print("crafty plan <recipe> [batches]")
   print("crafty make <recipe> [batches]")
   print("crafty dock scan | plan | make")
-  print("crafty furnace scan | plan | make")
+  print("crafty furnace scan | use | plan | make")
   return
 end
 local batches = tonumber(n or "1")
@@ -379,6 +419,13 @@ local function buildPlan(name,count,stock)
   if next(short) then print("Blocked. Nothing moved.") return end
   for _,step in ipairs(steps) do
     if step.fuel then
+      if not furnace then
+        print("Plan only. No furnace selected.")
+        return
+      end
+      if modem.callRemote(furnace,"size")~=3 then
+        print("Need a 3-slot furnace view.") return
+      end
       if next(modem.callRemote(furnace,"list")) then
         print("Furnace occupied. Nothing moved.") return
       end
