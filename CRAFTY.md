@@ -1,6 +1,6 @@
-# Crafty 0.2 | Academy workshop
+# Crafty 0.3 | Academy workshop
 
-The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). This is a stationary, manually ordered job. It needs no modem, drive, GPS or movement fuel. The [Academy](ACADEMY.md) installation and dispatch system is still planned.
+The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
 ## Set up Copper
 
@@ -13,17 +13,31 @@ turtle.equipLeft()
 exit()
 ~~~
 
-2. Empty all 16 slots. Face the turtle toward a dedicated ingredient chest. Put a separate output chest directly underneath the turtle. Use ordinary chests for the first test. Keep the sorter and hoppers off these chests during jobs.
-3. Install the worker. The label is optional.
+2. Empty all 16 slots. At the dock, enable sharing on the wired modem behind Crafty. For the standalone bench, face the turtle toward an ingredient chest and put the output chest underneath.
+3. Install the worker. The label is optional. If upgrading, first run `mv crafty.lua crafty-old.lua` with an unused backup name.
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e3b4f1b7f861f925101a965a3800d21ec3f38442/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/60e7cf4546658cc81e6bd9e7a1792b6a3e6ac800/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
 
-If upgrading from 0.1, run `mv crafty.lua crafty01.lua` first. Skip the label if already named.
+## Shared miner dock
+
+~~~text
+crafty dock scan
+crafty dock plan alloy 1
+crafty dock make alloy 1
+~~~
+
+The first two commands only read the network. Verify the back modem reports a turtle name and the output is your sorter input, assumed to be `sophisticatedstorage:chest_0`. One alloy uses two andesite and two iron nuggets. Leave room for the result. Run the last command when ready.
+
+The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, including the output chest. It can use earlier results for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
+
+To change the destination for one order, include the batch count and chest name, for example `crafty dock plan shaft 1 minecraft:chest_6` followed by `crafty dock make shaft 1 minecraft:chest_6`. Without a matching output chest the job stops. Keep the sorter idle during transfers. If stock changes, a recipe fails or the output fills, inspect the turtle and destination before retrying. Clear any remaining items manually.
+
+Dock transfers, shortages, split stacks, stock changes and blocked delivery passed simulated tests. Verify the first transfer in-game. For the examples below, replace `crafty make` with `crafty dock make` to use wired storage. Orders craft one recipe at a time.
 
 ## Create starter workshop
 
