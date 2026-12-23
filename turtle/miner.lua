@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.9.1. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.10. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -161,7 +161,7 @@ local function cost() return s.a+s.i+(s.vein and #s.vein.stack or 0) end
 local function status()
   if not s then print("No job") return end
   if s.room then
-    print(s.mode,"room Y",dockY-s.target,"height",s.h)
+    print(s.mode,s.room.full and "layer Y" or "room Y",dockY-s.target,"height",s.h)
     print("Columns",s.room.cleared,"/",s.room.total,"Moves",s.steps)
   else
     print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
@@ -183,7 +183,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.9.1") return end
+if cmd=="version" then print("Miner 1.10") return end
 local function signalDock()
   local flag="/ct-sort-signal"
   if cmd=="signal" then
@@ -565,12 +565,15 @@ if cmd=="reset" and p1=="dock" then
   print("Job cleared. Start again from dock.")
   return
 end
+local layer=cmd=="layer"
+if layer then cmd="room" end
 if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner chunk X Y Z facing | chunk plan N")
   print("miner ore on|off|status|limit N")
   print("miner map [Y] | export [on|off]")
   print("miner watch [Y] | display [Y]")
   print("miner room <Y> <height> [plan]")
+  print("miner layer <Y> <height> [plan] 16x16")
   print("miner stairs <steps>")
   print("miner branch left|right | stairs match")
   print("miner raise [steps] - raise old ceilings")
@@ -601,7 +604,10 @@ local function cell(c,x,z)
 end
 local function neighbor(c,id,dir)
   local h=(compass[c.face]+dir)%4
-  return id+dx[h]-16*dz[h]
+  -- An east/west move off an edge must never wrap to the next row.
+  local x=(id-1)%16+dx[h]
+  local z=math.floor((id-1)/16)-dz[h]
+  if x>=0 and x<16 and z>=0 and z<16 then return z*16+x+1 end
 end
 -- Search only through already visited columns. Digging never takes a
 -- shortcut through an unvisited or protected column on a resupply trip.
@@ -620,7 +626,7 @@ local function walk(c,start,open,goal,order)
     end
     for _,dir in ipairs(order) do
       local nxt=neighbor(c,at,dir)
-      if not prev[nxt] and (open(nxt) or goal(nxt)) then
+      if nxt and not prev[nxt] and (open(nxt) or goal(nxt)) then
         prev[nxt],via[nxt]=at,dir
         queue[#queue+1]=nxt
       end
@@ -631,10 +637,11 @@ end
 local function markCell(mask,id,ch)
   return mask:sub(1,id-1)..ch..mask:sub(id+1)
 end
-local function roomPlan(d,h)
+local function roomPlan(d,h,full)
   local c=s.chunk
   local free,seen,mask={},{},string.rep(".",256)
-  for v=1,14 do for u=1,14 do free[v*16+u+1]=true end end
+  local margin=full and 0 or 1
+  for v=margin,15-margin do for u=margin,15-margin do free[v*16+u+1]=true end end
   local function protect(x,z)
     local id=cell(c,x,z)
     if id then free[id]=nil end
@@ -677,10 +684,15 @@ local function roomPlan(d,h)
     end
   end
   assert(count>0,"No safe exit. Try the other branch or another Y")
-  print(s.left and "Left" or "Right","room Y",dockY-d,"to",dockY-d+h-1)
+  print(s.left and "Left" or "Right",full and "layer Y" or "room Y",dockY-d,"to",dockY-d+h-1)
   print("Columns",count,"Volume",count*h)
-  print("14x14 inside walls, stairs reserved")
-  return {start=start,moves=moves,mask=mask,done=string.rep(".",256),home="",total=count,cleared=0}
+  if full then
+    local skipped=0
+    for _ in pairs(free) do skipped=skipped+1 end
+    print("16x16 reserved",256-count-skipped,"unreachable",skipped)
+    print("Outer faces left unsealed")
+  else print("14x14 inside walls, stairs reserved") end
+  return {full=full,start=start,moves=moves,mask=mask,done=string.rep(".",256),home="",total=count,cleared=0}
 end
 local function finishColumn()
   local r=s.room
@@ -702,12 +714,12 @@ local room
 if cmd=="room" then
   routeState()
   assert(s.chunk,"Requires chunk stairs")
-  assert((not p3 or p3=="plan") and not p4,"miner room <Y> <height> [plan]")
+  assert((not p3 or p3=="plan") and not p4,"miner room|layer <Y> <height> [plan]")
   selected=dockY-level(p1)
   local height=number(p2,16)
   assert(selected>=height,"Keep the room below dock Y")
   assert(selected<=s.routeDepth,"Build stairs to depth "..selected.." first")
-  room=roomPlan(selected,height)
+  room=roomPlan(selected,height,layer)
   if p3=="plan" then return end
   p1,p2,p3=1,height,#room.moves
 end
@@ -1092,6 +1104,7 @@ local function explore(dir,block)
 end
 local function patch(dir)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
+  if s.room and s.room.full and not cell(s.chunk,x,z) then return true end
   if passage(x,y,z) then return true end
   local ok,b=inspect(dir)
   if not s.room and ok and s.ore and s.ore.on and ore(b) then
