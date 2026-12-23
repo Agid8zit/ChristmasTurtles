@@ -34,6 +34,37 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Four cardinal tunnels and range tests (Miner 1.11)
+
+Start idle at your original dock on a branch built down to the requested Y. The miner follows its saved staircase and finds routes around protected staircase columns inside the dock chunk. The four tunnels leave that chunk heading north, east, south and west in world coordinates. Check the surrounding area for builds before digging.
+
+~~~text
+miner range 5 0
+miner probe -10 4 plan
+miner probe -10 4
+miner status
+~~~
+
+The range calculator takes an assumed server simulation distance and the maximum number of chunk boundaries you expect to cross away from the dock chunk along either axis. It subtracts that allowance and one chunk of margin. Moving around within the dock chunk counts as zero. A server distance of five suggests radius four if you stay in the dock chunk or three if you roam one chunk away. Check the server setting separately. The client render slider cannot establish the server's active area. See [Mojang's simulation distance notes](https://www.minecraft.net/en-us/article/minecraft-snapshot-21w38a).
+
+The second argument to probe or spokes is the chosen radius in chunks, from 1 through 32. There is no automatic loading or distance detection. Preview with plan to see endpoints, lengths including connecting paths and fuel before extra supply trips. At radius four each tunnel reaches 63 blocks beyond the dock chunk edge, leaving one block for the end cap. At (-3753, 77, -603), west facing, the simulated probe at Y=-10 reached these targets.
+
+| Direction | X | Z |
+|---|---:|---:|
+| North | -3753 | -671 |
+| East | -3682 | -603 |
+| South | -3753 | -530 |
+| West | -3823 | -603 |
+
+Probes dig real 1 by 1 tunnels and return to the dock after each direction. The turtle pauses four seconds before continuing. Status shows completed columns beyond the dock chunk and the last confirmed position. If an outbound probe receives the explicit error "Cannot leave loaded world", it records the last reachable X and Z, returns and tries the next direction. This measures the observed boundary for that run. Other players and chunk loaders can affect it. A turtle that stops ticking cannot report or return until loaded again. Approach the route, inspect miner status and use miner resume only when its position is certain. Never reset a job away from the dock.
+
+~~~text
+miner spokes -10 4 3 plan
+miner spokes -10 4 3
+~~~
+
+Spokes uses one-block-wide tunnels of height 1 through 16, default 2. This example mines Y=-10 through -8. Between directions it turns at the underground landing. It returns to the surface for unloading, supply stops, obstructions and final completion. Both modes retain the dock signal setting and patch exposed floors, walls, ceilings and ends with cobblestone or cobbled deepslate. Planned passages and previously recorded routes stay open. Liquids can still enter through connected openings. Carry fuel and three filler stacks. Vein excursions and torch recess digging are disabled for both modes.
+
 ### Clear a layer to the chunk edges (Miner 1.10)
 
 Start idle at the original dock, facing the dig direction with the chest behind the turtle. Keep the existing checkpoints, chunk setup and staircase selection. Run the preview first.
