@@ -34,6 +34,45 @@ Equip a diamond pickaxe. Place a vanilla or Sophisticated Storage chest or barre
 
 **Dimensions are absolute from the starting block.** For a dock at Y=77, three steps end at Y=74 and ten end at Y=67. Running ten after a completed three-step trial retraces the first three and adds seven. A tunnel started from the dock starts at dock height. Staircases are cut into the floor, with no crafted stair blocks placed. Maximum slice area is 1,024 cells.
 
+### Corner tests and multi-chunk quarry (Miner 1.12)
+
+Upgrade at the dock after the last job finishes. Keep both /ct-miner checkpoints, the map and the signal settings. Replace only the program. Choose another backup name if miner111.lua already exists.
+
+~~~text
+mv miner.lua miner111.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/miner.lua miner.lua
+miner version
+miner status
+~~~
+
+Keep the original dock, chest and facing. Select the branch you want with `miner branch right` or `miner branch left` if needed. The selected stairs must already reach the target Y. Use the same player position and loading conditions as the successful spokes run.
+
+~~~text
+miner corners -10 4 plan
+miner corners -10 4
+miner status
+~~~
+
+The plan only prints the route. The second command digs four real 1?1 paths. Each follows a cardinal approach, turns clockwise and ends one block inside a far corner of the square. It returns to the surface after each leg. Look for **Corners reached 4 / 4**. A range limit can end a leg early even if the job says done. If a leg falls short, test a smaller radius. Changing who is nearby can change the result. This does not force-load chunks. If the turtle freezes, approach its last position to reload it. Check status before resuming.
+
+~~~text
+miner quarry -10 4 4 plan
+~~~
+
+Arguments are **bottom Y, radius in chunks, height in blocks**. Radius is 1?32 and height is 1?16. The dock chunk is included. Radius 4 gives 9?9 chunks, 144?144 blocks, Y ?10 through ?7 for this example. Radius 1 gives a 48?48 pilot. The preview shows coordinates, protected or unreachable columns, planned volume and minimum cutting moves. Allow extra fuel for travel and unloading. Previously dug space still gets traversed. Check the bounds for builds, claims and other players first. Ordinary building blocks can be mined.
+
+Only run this command when ready to excavate. It starts immediately, even if you skipped the corner test.
+
+~~~text
+miner quarry -10 4 4
+~~~
+
+Miner clears the reachable dock layer, reserves both stair routes and their supports, then cuts clockwise rings outward. A conflicting old straight descent or blocked perimeter stops planning. No need to repeat on the opposite branch for the outer rings. The miner uses cleared paths to return, unloads and continues automatically when inventory fills, and returns at completion. Bring plenty of coal or charcoal, three stacks of cobblestone or cobbled deepslate, free slots and enough output storage. Keep the sorter running. If fuel or stone runs low, restock at the dock and run `miner resume`. The turtle does not fetch supplies from the chest.
+
+Miner patches exposed floors, roofs and outside walls, and temporarily plugs visible water or lava in adjacent future columns. Keep previously recorded passages open. Liquid can still enter through those passages, newly opened caves or after a fluid update. The outer wall may need blocks just outside the footprint. Vein trips and torch recesses stay off. The trail map can fill before the job ends. Quarry progress is saved separately.
+
+Use `miner status` for the ring and cumulative column count. Slice numbers restart each ring. If interrupted, check position and use `miner resume` for a clean checkpoint. Never reset the dock while underground. A pending move requires manual position recovery. Use `miner home` to recall a stopped job, then `miner cancel` only at the dock if abandoning it.
+
 ### Four cardinal tunnels and range tests (Miner 1.11)
 
 Start idle at your original dock on a branch built down to the requested Y. The miner follows its saved staircase and finds routes around protected staircase columns inside the dock chunk. The four tunnels leave that chunk heading north, east, south and west in world coordinates. Check the surrounding area for builds before digging.
