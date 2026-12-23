@@ -1,4 +1,4 @@
-# Scout 0.1 creative test
+# Scout 0.2 creative test
 
 Use a separate flat test line. Both machines run the same `scout.lua`. Keep the tested `rig.lua` with `on auto` on the mining scout. Keep all blocks loaded. Avoid unrelated inventories, other computers running this test, wireless Rednet traffic, redstone power and entities in the work area.
 
@@ -6,11 +6,11 @@ Use a separate flat test line. Both machines run the same `scout.lua`. Keep the 
 
 Put a full wired modem on a solid floor. Put a normal computer behind it, a single vanilla chest on its right, and optionally a Redstone Relay on its left with a redstone lamp above the relay. All three touch the modem directly. The computer's screen can face outwards. The scout starts **on top of the modem** facing the open cable route.
 
-Enable sharing on this base modem manually. Put just one fresh unequipped normal or advanced turtle item in the chest. A used turtle can carry startup code, so use a blank one for testing. Run `scout base lamp` on the base computer, or `scout base` without a relay. Leave this program running.
+Enable sharing on this base modem manually. Put a stack of one or more blank normal or advanced turtle items in the chest. A used turtle can carry startup code, so use a blank one for testing. Run `scout base lamp` on the base computer, or `scout base` without a relay. Leave this program running.
 
 ## Scout inventory
 
-| Slot | Item | Count for 8 blocks |
+| Slot | Item | Minimum for 8 blocks |
 |---|---|---:|
 | 1 | Empty Create Deployer in Use mode | 1 |
 | 2 | Charged Create Connected Kinetic Battery | 1 |
@@ -21,9 +21,11 @@ Enable sharing on this base modem manually. Put just one fresh unequipped normal
 | 7 | Vanilla chest | 1 |
 | 8 | Dirt | 1 |
 
-Equip a diamond pickaxe and supply at least 32 movement fuel. Run `scout build 8`. For distance N from 2 to 65, load exactly N minus 1 cables and at least N plus 24 fuel. A straight route of 16 moves reaches the same relative position in the neighboring chunk.
+Stacks are fine. Only one dirt marker is sent. Leave slots 9?15 for excavation drops and slot 16 free for the incoming worker. Update both scout and rig on the turtle for stack support.
 
-Keep a solid level floor and two clear blocks of height. For the 8-block test clear rows 1 through 11 ahead, two blocks left and one right of the centerline. Row 8 contains the modem and a chest immediately to its right. Rows 9 through 11 and the left side are needed for the temporary rig. The turtle does not clear terrain, turn corners or load chunks.
+Equip a diamond pickaxe and supply at least 42 movement fuel. Run `scout build 8`. For distance N from 2 to 65, bring N minus 1 cables or more and N plus 34 fuel. The scout reuses plain cable, so a partly built line can use fewer. It pauses for supplies if needed.
+
+The modem can sit flush with level terrain. Keep a solid floor below the cable layer to support the rig torch. For an 8-block test the scout works up to 11 blocks ahead, two blocks left and one right. It digs ordinary stone, dirt, grass, gravel and similar terrain ahead, beneath the line and in the rig footprint. It cannot distinguish player builds made of those materials. It stops for fluids, ores, machines and unrecognized blocks. It does not follow slopes or load chunks.
 
 ## Expected result
 
@@ -34,7 +36,10 @@ The scout remains above the forward chest facing the deployed worker. The base p
 ## Recovery
 
 * `scout finish` continues from the rig gap on the far side at floor level facing the new modem. First recover any loose rig pieces and clear the work area.
-* `scout receive` resumes from on top of the forward chest facing the space above the forward modem. Slot 8 should contain the original dirt, be empty if already deposited, or contain the worker if already picked up.
+* `scout receive` resumes from on top of the forward chest facing the space above the forward modem. Keep any remaining dirt in slot 8 and the worker in slot 16 if already picked up.
 * `scout boot` powers up the already placed worker directly ahead.
 * `scout base retry` or `scout base retry lamp` re-arms a stopped test with two connected chests. Only use this when the home chest contains just one worker and the forward chest is awaiting or holding the single dirt marker. Restore these contents manually if necessary.
-* The build has no movement checkpoint. If interrupted on the line, inspect the physical setup before restarting. Never launch a second worker to fix a stalled pickup.
+* `scout status` and `scout resume` use checkpoints. Restore supplies or remove an obstruction first. Do not move the scout manually during a paused build.
+* A restart during a move or turn leaves its result uncertain. Verify the physical position and facing. Use `scout recover before` if it never happened or `scout recover after` if completed, then `scout resume`. F, L, R, D and U mean forward, turn left, turn right, down and up. For G, restore the gap pose and use `scout finish`.
+* To import a 0.1 run stopped at the old air check while still on the straight cable run, leave the base listening and use `scout continue 8 1` for an eight-block build stopped one block out. Replace 1 with the actual distance from the base modem, facing outward. This skips the base handshake. If already back on the base modem, use `scout build 8` instead.
+* `scout reset confirm` discards only the build checkpoint. It does not remove physical blocks.
