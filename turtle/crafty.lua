@@ -1,6 +1,34 @@
--- Crafty 0.2 | ChristmasTurtles
-local cmd,key,n = ...
+-- Crafty 0.3 | ChristmasTurtles
+local cmd,key,n,amount,destination = ...
 local t = turtle
+local dock=cmd=="dock"
+local modem,me,boxes
+local output=destination or "sophisticatedstorage:chest_0"
+if dock then
+  cmd,key,n=key,n,amount
+  modem=peripheral.wrap("back")
+  if not modem or not modem.getNameLocal then
+    print("Need wired modem on back.") return
+  end
+  me=modem.getNameLocal()
+  if not me then print("Enable sharing on back modem.") return end
+  boxes={}
+  local found=false
+  for _,name in ipairs(modem.getNamesRemote()) do
+    if name:match("^minecraft:chest_%d+$") or
+       name:match("^sophisticatedstorage:chest_%d+$") then
+      boxes[#boxes+1]=name
+      if name==output then found=true end
+    end
+  end
+  table.sort(boxes)
+  print("Back "..me.." / "..#boxes.." chests")
+  if not cmd or cmd=="scan" then
+    for _,name in ipairs(boxes) do print(name) end
+  end
+  print((found and "Output " or "Missing ")..output)
+  if not found or not cmd or cmd=="scan" then return end
+end
 local cc = "computercraft:"
 local items = {
   S="minecraft:stone", R="minecraft:redstone", G="minecraft:glass_pane",
@@ -80,6 +108,7 @@ if not r or (cmd~="make" and cmd~="plan") then
   print("crafty list")
   print("crafty plan <recipe> [batches]")
   print("crafty make <recipe> [batches]")
+  print("crafty dock scan | plan | make")
   return
 end
 local batches = tonumber(n or "1")
@@ -98,8 +127,8 @@ for i,slot in ipairs(grid) do
 end
 print(batches*yield.." x "..product)
 for id,count in pairs(need) do print("Need "..count*batches.." "..id) end
-if cmd=="plan" then return end
-if not t or not t.craft then
+if cmd=="plan" and not dock then return end
+if not t or (cmd=="make" and not t.craft) then
   print("Equip a crafting table first.")
   return
 end
@@ -120,21 +149,41 @@ local function send(slot,side,drop)
 end
 local function abort(reason)
   print(reason)
+  if dock then
+    if not empty() then print("Recover ingredients from turtle.") end
+    return false
+  end
   for i=1,16 do
     if not send(i,"front",t.drop) then break end
   end
   if not empty() then print("Recover ingredients from turtle.") end
   return false
 end
+local sources={}
 local function check(count)
-  if not empty() then print("Empty turtle first.") return false end
-  if not inventory("front") or not inventory("bottom") then
-    print("Need input in front, output below.")
-    return false
-  end
+  if cmd=="make" and not empty() then print("Empty turtle first.") return false end
   local totals={}
-  for _,v in pairs(peripheral.call("front","list")) do
-    totals[v.name]=(totals[v.name] or 0)+v.count
+  sources={}
+  if dock then
+    for _,name in ipairs(boxes) do
+      local contents=modem.callRemote(name,"list")
+      for slot,v in pairs(contents) do
+        if need[v.name] or (need[items.W] and v.name:match("_planks$")) then
+          totals[v.name]=(totals[v.name] or 0)+v.count
+          local list=sources[v.name] or {}
+          list[#list+1]={box=name,slot=slot,left=v.count}
+          sources[v.name]=list
+        end
+      end
+    end
+  else
+    if not inventory("front") or not inventory("bottom") then
+      print("Need input in front, output below.")
+      return false
+    end
+    for _,v in pairs(peripheral.call("front","list")) do
+      totals[v.name]=(totals[v.name] or 0)+v.count
+    end
   end
   local wood=need[items.W]
   if wood then
@@ -158,7 +207,32 @@ local function check(count)
   return ready
 end
 
-local function craft(count)
+local function loadDock(count)
+  for _,cell in ipairs(cells) do
+    local remaining=count
+    for _,src in ipairs(sources[cell.id]) do
+      if remaining==0 then break end
+      if src.left>0 then
+        local qty=math.min(remaining,src.left)
+        local current=modem.callRemote(src.box,"getItemDetail",src.slot)
+        if not current or current.name~=cell.id or current.count<qty then
+          return abort("Stock changed. Check "..src.box)
+        end
+        local moved=modem.callRemote(src.box,"pushItems",me,src.slot,qty,cell.slot)
+        local got=t.getItemDetail(cell.slot)
+        if moved~=qty or not got or got.name~=cell.id or got.count~=count-remaining+qty then
+          return abort("Transfer stopped at "..src.box)
+        end
+        src.left=src.left-qty
+        remaining=remaining-qty
+      end
+    end
+    if remaining>0 then return abort("Incomplete grid.") end
+  end
+  return true
+end
+
+local function loadBench(count)
   local remaining=#cells*count
   -- Pull into empty slots outside the grid. Keep surplus until the
   -- grid is complete so the same stack cannot be pulled repeatedly.
@@ -187,6 +261,11 @@ local function craft(count)
     if not send(s,"front",t.drop) then return abort("Input blocked.") end
   end
   if not inventory("bottom") then return abort("Output missing.") end
+  return true
+end
+local function craft(count)
+  local loadGrid=dock and loadDock or loadBench
+  if not loadGrid(count) then return false end
   t.select(16)
   if not t.craft(0) then return abort("Recipe rejected by server.") end
   if not t.craft(count) then return abort("Craft failed.") end
@@ -196,7 +275,12 @@ local function craft(count)
     print("Unexpected result. Check turtle.")
     return false
   end
-  if not send(16,"bottom",t.dropDown) or not empty() then
+  if dock then
+    modem.callRemote(output,"pullItems",me,16,out.count)
+  else
+    send(16,"bottom",t.dropDown)
+  end
+  if not empty() then
     print("Check turtle and output chest.")
     print("Count crafted items before retry.")
     return false
@@ -204,12 +288,23 @@ local function craft(count)
   return true
 end
 
-local selected=t.getSelectedSlot()
-local done=0
-while done<batches do
-  local count=math.min(batches-done,math.floor(64/yield))
-  if not check(batches-done) or not craft(count) then break end
-  done=done+count
-  print("Delivered "..done*yield.."/"..batches*yield)
+local function run()
+  if cmd=="plan" then
+    if check(batches) then print("Stock ready. Nothing moved.") end
+    return
+  end
+  local done=0
+  while done<batches do
+    local count=math.min(batches-done,math.floor(64/yield))
+    if not check(batches-done) or not craft(count) then break end
+    done=done+count
+    print("Delivered "..done*yield.."/"..batches*yield)
+  end
 end
+local selected=t.getSelectedSlot()
+local ok,err=pcall(run)
 t.select(selected)
+if not ok then
+  print(tostring(err))
+  print("Inspect turtle and output before retry.")
+end
