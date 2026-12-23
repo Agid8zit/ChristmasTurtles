@@ -113,7 +113,7 @@ local function run()
   end
   for k,id in ipairs(parts) do
     local item=t.getItemDetail(k)
-    assert(item and item.name==id and item.count==1,"Slot "..k..": one "..id)
+    assert(item and item.name==id and item.count>=1,"Slot "..k..": need "..id)
   end
   -- Positive X is right of the starting pose, positive Z is behind.
   turnR(); turnR()
