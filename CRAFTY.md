@@ -1,4 +1,4 @@
-# Crafty 0.5.1 | Academy workshop
+# Crafty 0.6 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/891572d1007b3a7a123e2312bf72659cd1741013/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/bf2b95e304d25f4c85f0b34aff5c6fa06e70477c/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -100,7 +100,22 @@ Check for one glass block in the sorter input. Crafty reserves one coal or charc
 | `crafty furnace plan panes` | Check glass stock, sand and fuel for 16 panes |
 | `crafty furnace make belt` | Use dried kelp, unpack blocks, then cook any remainder before crafting |
 
-Only furnace mode adds these three smelting paths to the planner. If progress stalls for 45 polls, the output fills, or a transfer fails, check the furnace, turtle and destination before retrying. The furnace can continue burning after Crafty stops. Clear any remaining slots manually. Furnace behavior has been tested with simulated inventories and needs multiplayer verification.
+Only furnace mode adds smelting to the planner. If progress stalls for 45 polls, the output fills, or a transfer fails, check the furnace, turtle and destination before retrying. The furnace can continue burning after Crafty stops. Clear any remaining slots manually. Furnace behavior has been tested with simulated inventories and needs multiplayer verification.
+
+## Starting with no fuel
+
+Leave the selected furnace empty and put ten ordinary oak logs in network storage. Keep two output slots free. Run the plan first. It reads stock without moving items.
+
+~~~text
+crafty furnace plan charcoal 8
+crafty furnace make charcoal 8
+~~~
+
+With no coal or charcoal, Crafty burns one log to cook a second, delivers the first charcoal to storage and uses it to cook eight more logs. Eight charcoal remain. With a coal or charcoal already available, the same order uses one existing fuel and eight logs. Omitting the number on a charcoal order defaults to eight. Larger orders may reinvest fresh charcoal to reach the requested output.
+
+Furnace orders also make fuel automatically when supplies fall short. For example, with no fuel, ten logs and one sand, `crafty furnace make glass 1` should leave one glass and seven charcoal. Standard dock orders never burn logs.
+
+Crafty can draw plain oak, spruce, birch, jungle, acacia, dark oak, mangrove and cherry logs from any eligible network chest. Reserve building timber outside those chests. Each furnace input batch needs one species, which may span multiple stacks. Modded logs, stripped logs, wood blocks and planks are excluded. No fuel loop runs in the background.
 
 ## Create starter workshop
 
