@@ -1,4 +1,4 @@
-# Crafty 0.4.1 | Academy workshop
+# Crafty 0.5 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/3720fec65bbd4fcdeba7628bbe216179036ee8ed/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e77f5506430a9fb856b44f3a64895fdfef82a42d/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -70,7 +70,35 @@ Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, 
 
 Wired wrench and computer orders make missing sticks and panes automatically. Belt and andesite funnel orders use loose dried kelp first, then unpack blocks. Try `crafty dock plan belt 2`. With one loose piece and one dried kelp block, the order needs two more pieces. Cook two raw kelp in a furnace or smoker and put the results in network storage. The blocked plan leaves the block intact.
 
-Crafty can craft a furnace. Smelting sand into glass and cooking raw kelp still require separate processing. The current recipe book has no unknown inputs in `crafty gaps`. Use a dock plan to check actual shortages.
+Use `crafty dock make furnace` to craft the furnace block. Standard dock orders leave existing machines alone. Use furnace mode below to include smelting.
+
+## Wired furnace trial
+
+Use one dedicated vanilla furnace with a sharing modem on Crafty's back network. Keep all three slots empty, turn off hoppers and sorting, and leave room in the output chest. Keep the area loaded.
+
+~~~text
+crafty furnace scan
+~~~
+
+This reads the visible slots. Expect one minecraft:furnace_N with three slots. If it is missing or has fewer slots, stop and check the modem and cable. The scan cannot prove that the server permits transfers. The first live order tests input slot 1, fuel slot 2 and output slot 3.
+
+Put normal sand and coal or charcoal in network storage. Leave Crafty empty. Run the plan first, then make one glass block.
+
+~~~text
+crafty furnace plan glass 1
+crafty furnace make glass 1
+~~~
+
+Check for one glass block in the sorter input. Crafty reserves one coal or charcoal for each group of up to eight items per smelting step. Small orders can waste burn time. It tries to return any unused fuel item to storage. Smelting runs in the furnace while Crafty waits.
+
+| Command | Operation |
+|---|---|
+| `crafty furnace make stone 8` | Smelt eight cobblestone into stone |
+| `crafty furnace make drykelp 8` | Cook eight raw kelp |
+| `crafty furnace plan panes` | Check glass stock, sand and fuel for 16 panes |
+| `crafty furnace make belt` | Use dried kelp, unpack blocks, then cook any remainder before crafting |
+
+Only furnace mode adds these three smelting paths to the planner. If progress stalls for 45 polls, the output fills, or a transfer fails, check the furnace, turtle and destination before retrying. The furnace can continue burning after Crafty stops. Clear any remaining slots manually. Furnace behavior has been tested with simulated inventories and needs multiplayer verification.
 
 ## Create starter workshop
 
