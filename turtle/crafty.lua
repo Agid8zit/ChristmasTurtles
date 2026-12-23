@@ -1,11 +1,20 @@
--- Crafty 0.1 | ChristmasTurtles
+-- Crafty 0.2 | ChristmasTurtles
 local cmd,key,n = ...
 local t = turtle
 local cc = "computercraft:"
 local items = {
   S="minecraft:stone", R="minecraft:redstone", G="minecraft:glass_pane",
   M=cc.."wired_modem", P="create:precision_mechanism",
-  B="create:brass_casing", I="create:iron_sheet"
+  B="create:brass_casing", I="create:iron_sheet",
+  A="create:andesite_alloy", D="minecraft:andesite",
+  N="minecraft:iron_nugget", Z="create:zinc_nugget",
+  H="create:shaft", C="create:cogwheel", W="wood planks (one type)",
+  K="create:andesite_casing", F="minecraft:iron_ingot",
+  X="minecraft:iron_block", L="minecraft:dried_kelp",
+  w="create:water_wheel", p="create:propeller", q="create:whisk",
+  b="create:brass_sheet", h="create:brass_hand", e="create:electron_tube",
+  g="create:golden_sheet", s="minecraft:stick", c="create:copper_sheet",
+  u="minecraft:copper_ingot", f="create:fluid_pipe"
 }
 local recipes = {
   cable = {" S SRS S ", cc.."cable", 6},
@@ -14,13 +23,57 @@ local recipes = {
   drive = {"SSSSRSSRS", cc.."disk_drive", 1},
   computer = {"SSSSRSSGS", cc.."computer_normal", 1},
   relay = {"SRSRMRSRS", cc.."redstone_relay", 1},
-  battery = {" P  B IRI", "create_connected:kinetic_battery", 8}
+  battery = {" P  B IRI", "create_connected:kinetic_battery", 8},
+  nuggets = {"F        ", "minecraft:iron_nugget", 9},
+  ironblock = {"FFFFFFFFF", "minecraft:iron_block", 1},
+  alloy = {"ND DN    ", "create:andesite_alloy", 1},
+  zincalloy = {"ZD DZ    ", "create:andesite_alloy", 1},
+  shaft = {"A  A     ", "create:shaft", 8},
+  cog = {"HW       ", "create:cogwheel", 1},
+  largecog = {"HWW      ", "create:large_cogwheel", 1},
+  wheel = {"WWWWHWWWW", "create:water_wheel", 1},
+  largewheel = {"WWWWwWWWW", "create:large_water_wheel", 1},
+  crank = {"WWW  A   ", "create:hand_crank", 1},
+  gearbox = {" C CKC C ", "create:gearbox", 1},
+  vertical = {"C C K C C", "create:vertical_gearbox", 1},
+  press = {"H  K  X  ", "create:mechanical_press", 1},
+  depot = {"AK       ", "create:depot", 1},
+  basin = {"A AAAA   ", "create:basin", 1},
+  whisk = {" A IAIIII", "create:whisk", 1},
+  mixer = {"C  K  q  ", "create:mechanical_mixer", 1},
+  millstone = {"C  K  S  ", "create:millstone", 1},
+  belt = {"LLLLLL   ", "create:belt_connector", 1},
+  chute = {"I  F  I  ", "create:chute", 4},
+  funnel = {"A  L     ", "create:andesite_funnel", 2},
+  propeller = {" I IAI I ", "create:propeller", 1},
+  fan = {"H  K  p  ", "create:encased_fan", 1},
+  drill = {" A AFA K ", "create:mechanical_drill", 1},
+  saw = {" I IFI K ", "create:mechanical_saw", 1},
+  hand = {" A bbb b ", "create:brass_hand", 1},
+  deployer = {"e  K  h  ", "create:deployer", 1},
+  clutch = {"KHR      ", "create:clutch", 1},
+  gearshift = {"KCR      ", "create:gearshift", 1},
+  pipe = {"cuc      ", "create:fluid_pipe", 4},
+  pump = {"Cf       ", "create:mechanical_pump", 1},
+  wrench = {"gg gC  s ", "create:wrench", 1}
 }
 local grid = {1,2,3,5,6,7,9,10,11}
 local buffers = {16,15,14,13,12,8,4}
 if cmd=="list" then
-  for name,r in pairs(recipes) do print(name.." -> "..r[3].." "..r[2]) end
+  local names={}
+  for name in pairs(recipes) do names[#names+1]=name end
+  table.sort(names)
+  print(table.concat(names," "))
   return
+end
+if key=="casing" then
+  print("Strip a placed log with an axe.")
+  print("Use andesite alloy on it, then")
+  print("mine the casing into the input.")
+  return
+end
+for name,entry in pairs(recipes) do
+  if entry[2]=="create:"..(key or "") and name~="zincalloy" then key=name break end
 end
 local r = recipes[key]
 if not r or (cmd~="make" and cmd~="plan") then
@@ -82,6 +135,20 @@ local function check(count)
   local totals={}
   for _,v in pairs(peripheral.call("front","list")) do
     totals[v.name]=(totals[v.name] or 0)+v.count
+  end
+  local wood=need[items.W]
+  if wood then
+    local best
+    for id,qty in pairs(totals) do
+      if id:match("_planks$") and (not best or qty>totals[best]) then best=id end
+    end
+    if not best or totals[best]<wood*count then
+      print("Need "..wood*count.." matching planks.")
+      return false
+    end
+    need[items.W]=nil
+    need[best]=wood
+    for _,cell in ipairs(cells) do if cell.id==items.W then cell.id=best end end
   end
   local ready=true
   for id,num in pairs(need) do
