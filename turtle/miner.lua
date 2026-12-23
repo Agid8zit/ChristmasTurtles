@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.8. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.9. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -160,8 +160,13 @@ local function stop(msg) error(msg,0) end
 local function cost() return s.a+s.i+(s.vein and #s.vein.stack or 0) end
 local function status()
   if not s then print("No job") return end
-  print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
-  print("Slices complete",s.d,"Moves",s.steps)
+  if s.room then
+    print(s.mode,"room Y",dockY-s.target,"height",s.h)
+    print("Columns",s.room.cleared,"/",s.room.total,"Moves",s.steps)
+  else
+    print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
+    print("Slices complete",s.d,"Moves",s.steps)
+  end
   print("Position R/up/fwd",s.x,s.y,s.z,"Facing",s.face)
   print("Estimated Y",dockY+s.y,"Built steps",s.routeDepth)
   if s.other then print("Branch",s.left and "left" or "right","Other steps",s.other.built) end
@@ -178,7 +183,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.8") return end
+if cmd=="version" then print("Miner 1.9") return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -532,16 +537,17 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other}
+     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other,rooms=s.rooms}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
-if not ({stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
+if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner chunk X Y Z facing | chunk plan N")
   print("miner ore on|off|status|limit N")
   print("miner map [Y] | export [on|off]")
   print("miner watch [Y] | display [Y]")
+  print("miner room <Y> <height> [plan]")
   print("miner stairs <steps>")
   print("miner branch left|right | stairs match")
   print("miner raise [steps] - raise old ceilings")
@@ -564,11 +570,129 @@ if cmd=="cancel" then
   print("Cancelled at dock")
   return
 end
-if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" then
+-- Grid coordinates are local to the dock's chunk, numbered north to south.
+local function cell(c,x,z)
+  local a,b=world(c,x,z)
+  a,b=a-c.x+c.x%16,b-c.z+c.z%16
+  if a>=0 and a<16 and b>=0 and b<16 then return b*16+a+1 end
+end
+local function neighbor(c,id,dir)
+  local h=(compass[c.face]+dir)%4
+  return id+dx[h]-16*dz[h]
+end
+-- Search only through already visited columns. Digging never takes a
+-- shortcut through an unvisited or protected column on a resupply trip.
+local function walk(c,start,open,goal,order)
+  local queue,prev,via={start},{[start]=0},{}
+  local i=1
+  while queue[i] do
+    local at=queue[i]
+    if goal(at) then
+      local moves=""
+      while at~=start do
+        moves=via[at]..moves
+        at=prev[at]
+      end
+      return moves
+    end
+    for _,dir in ipairs(order) do
+      local nxt=neighbor(c,at,dir)
+      if not prev[nxt] and (open(nxt) or goal(nxt)) then
+        prev[nxt],via[nxt]=at,dir
+        queue[#queue+1]=nxt
+      end
+    end
+    i=i+1
+  end
+end
+local function markCell(mask,id,ch)
+  return mask:sub(1,id-1)..ch..mask:sub(id+1)
+end
+local function roomPlan(d,h)
+  local c=s.chunk
+  local free,seen,mask={},{},string.rep(".",256)
+  for v=1,14 do for u=1,14 do free[v*16+u+1]=true end end
+  local function protect(x,z)
+    local id=cell(c,x,z)
+    if id then free[id]=nil end
+  end
+  -- Step k spans relative Y -k..3-k, with support at -k-1 and cap at 4-k.
+  -- Reserve future extensions too so a deeper stair can still be added.
+  if not companion then
+    local ok=pcall(branches)
+    if not ok then companion=nil end
+  end
+  for k=math.max(1,d-h),math.min(384,d+4) do
+    protect(original[k].x,original[k].z)
+    if companion then protect(companion[k].x,companion[k].z) end
+    if k<=c.old then protect(0,k) end
+  end
+  if d<=h+1 then
+    protect(0,0)
+    protect(0,-1)
+  end
+  local start=assert(cell(c,path[d].x,path[d].z))
+  local at,across,moves,count=start,R,"",0
+  seen[start]=true
+  local function visited(id) return seen[id] end
+  local function fresh(id) return free[id] end
+  while true do
+    -- Sweep along one row, reverse on the next, then reconnect around gaps.
+    local step=walk(c,at,visited,fresh,{across,F,B,opposite[across]})
+    if not step then break end
+    for i=1,#step do
+      local dir=tonumber(step:sub(i,i))
+      at=neighbor(c,at,dir)
+      if free[at] then
+        if dir==F or dir==B then across=opposite[across] else across=dir end
+        free[at]=nil
+        seen[at]=true
+        mask=markCell(mask,at,"+")
+        count=count+1
+        moves=moves..dir
+      else moves=moves..(dir+4) end
+    end
+  end
+  assert(count>0,"No safe exit. Try the other branch or another Y")
+  print(s.left and "Left" or "Right","room Y",dockY-d,"to",dockY-d+h-1)
+  print("Columns",count,"Volume",count*h)
+  print("14x14 inside walls, stairs reserved")
+  return {start=start,moves=moves,mask=mask,done=string.rep(".",256),home="",total=count,cleared=0}
+end
+local function finishColumn()
+  local r=s.room
+  local id=assert(cell(s.chunk,s.x,s.z))
+  if id~=r.start and r.done:sub(id,id)~="+" then
+    assert(r.mask:sub(id,id)=="+","Room path mismatch")
+    r.cleared=r.cleared+1
+    r.done=markCell(r.done,id,"+")
+    s.rooms=s.rooms or {}
+    local key=tostring(s.target)
+    local mask=s.rooms[key] or string.rep(".",256)
+    s.rooms[key]=markCell(mask,id,string.char(math.max(mask:byte(id),64+s.h)))
+  end
+  r.home=assert(walk(s.chunk,r.start,
+    function(n) return r.done:sub(n,n)=="+" end,
+    function(n) return n==id end,{F,R,B,L}))
+end
+local room
+if cmd=="room" then
+  routeState()
+  assert(s.chunk,"Requires chunk stairs")
+  assert((not p3 or p3=="plan") and not p4,"miner room <Y> <height> [plan]")
+  selected=dockY-level(p1)
+  local height=number(p2,16)
+  assert(selected>=height,"Keep the room below dock Y")
+  assert(selected<=s.routeDepth,"Build stairs to depth "..selected.." first")
+  room=roomPlan(selected,height)
+  if p3=="plan" then return end
+  p1,p2,p3=1,height,#room.moves
+end
+if cmd=="room" or cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" then
   assert(idle(),"Existing job: miner status")
   local built=s and s.routeDepth or 0
   local depth=selected or (s and s.target) or built
-  local below=cmd=="mine" or cmd=="test"
+  local below=cmd=="room" or cmd=="mine" or cmd=="test"
   assert(not below or depth>0,"No saved stairs. Run miner route <steps>")
   assert(cmd~="test" or depth<=built,"Selected level not built. Use miner mine or choose a shallower level.")
   local raising=cmd=="raise"
@@ -598,7 +722,7 @@ if cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" or cmd=="test" 
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
-     left=s and s.left,other=s and s.other,
+     left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
   save()
@@ -607,17 +731,23 @@ else
 end
 local stairs,stride,depth,route,heading
 -- Count both moves of every stair on every trip, including unload/resume.
-local function frontier() return 2*depth+s.d*stride end
+local function frontier() return 2*depth+(s.room and #s.room.home or s.d*stride) end
 -- a = moves along the completed central lane; i = moves within this slice.
 -- Each slice ends at its lower left. Compress the return path at that point.
 local function add(dir,n) for _=1,n do route[#route+1]=dir end end
 local function plan()
   stairs=s.kind=="stairs"
   stride=stairs and 2 or 1
-  depth=(s.kind=="mine" or s.kind=="test") and (s.target or s.routeDepth) or 0
+  depth=(s.room or s.kind=="mine" or s.kind=="test") and (s.target or s.routeDepth) or 0
   heading=path[depth].dir
   route={heading}
-  if stairs then
+  if s.room then
+    local code=tonumber(s.room.moves:sub(s.d+1,s.d+1))
+    if not code then return end
+    route[1]=code%4
+    -- Codes 4..7 cross a previously cleared column at floor level.
+    if code<4 then add(U,s.h-1); add(D,s.h-1) end
+  elseif stairs then
     -- Preserve the exact route for resumed three-high jobs.
     if s.raising then add(U,s.h-2)
     else add(D,1); add(U,s.h-1) end
@@ -648,6 +778,10 @@ local function inside(x,y,z)
   if x==0 and y==0 and z==0 then return true end
   if stairs then return stairCell(x,y,z,s.len,s.h) end
   if stairCell(x,y,z,depth,2) then return true end
+  if s.room then
+    local id=cell(s.chunk,x,z)
+    return id and s.room.mask:sub(id,id)=="+" and y>=-depth and y<s.h-depth
+  end
   local r,f=along(x,z,depth)
   return f>=1 and f<=s.len and r>=0 and r<s.w and y>=-depth and y<s.h-depth
 end
@@ -816,6 +950,15 @@ local function passage(x,y,z)
     if x==0 and z>0 and z<=s.chunk.old and y>=-z and y<stairHeight-z then return true end
     if stairs and stairCell(x,y,z,s.d+2,stairHeight) then return true end
   end
+  if s.rooms and s.chunk then
+    local id=cell(s.chunk,x,z)
+    if id then
+      for drop,mask in pairs(s.rooms) do
+        local dy=y+tonumber(drop)
+        if dy>=0 and dy<mask:byte(id)-64 then return true end
+      end
+    end
+  end
   for _,cut in pairs(s.cuts or {}) do
     local r,f=along(x,z,cut.depth,cut.left and companion or original)
     if f>0 and f<=cut.len and r>=0 and r<cut.w
@@ -927,7 +1070,7 @@ local function patch(dir)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
   if passage(x,y,z) then return true end
   local ok,b=inspect(dir)
-  if ok and s.ore and s.ore.on and ore(b) then
+  if not s.room and ok and s.ore and s.ore.on and ore(b) then
     explore(dir,b)
     ok,b=inspect(dir)
   end
@@ -962,6 +1105,16 @@ local function patch(dir)
   return false,"Add cobblestone or cobbled deepslate"
 end
 local function seal()
+  if s.room then
+    if tonumber(s.room.moves:sub(s.d+1,s.d+1))>=4 then return true end
+    for _,dir in ipairs({D,U,F,R,B,L}) do
+      if dir<4 or (dir==D and s.y==-depth) or (dir==U and s.y==s.h-1-depth) then
+        local ok,why=patch(dir)
+        if not ok then return false,why end
+      end
+    end
+    return true
+  end
   local bottom=stairs and -(s.d+1) or -depth
   if s.raising and s.y~=bottom+s.h-1 then return true end
   local forward=stairs and path[s.d+1].dir or heading
@@ -1015,7 +1168,7 @@ local function closeRecess()
   return placed
 end
 local function inset(dir,name)
-  if s.light.tried[dir] then return false end
+  if s.room or s.light.tried[dir] then return false end
   local x,z=s.x+dx[dir],s.z+dz[dir]
   if passage(x,s.y,z) or (x==0 and z==-1 and s.y==0) then return false end
   if s.chunk and not allowed(x,s.y,z) then return false end
@@ -1099,6 +1252,10 @@ local function step(dir,a,i,returning)
   return false,"Falling column retry limit"
 end
 local function lane(n)
+  if s.room and n>2*depth then
+    local i=n-2*depth
+    return assert(tonumber(s.room.home:sub(i,i)))
+  end
   if not stairs and n>2*depth then return heading end
   return n%2==0 and D or path[(n+1)/2].dir
 end
@@ -1168,7 +1325,10 @@ while true do
     elseif not ok then recall(why)
     elseif s.i==#route then
       s.d=s.d+1
-      if stairs then
+      if s.room then
+        finishColumn()
+        plan()
+      elseif stairs then
         s.routeDepth=math.max(s.routeDepth,s.d)
         s.routeDock=s.dock
       else
