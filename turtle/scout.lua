@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.2. Use an isolated, level test line.
+-- ChristmasTurtles scout 0.2.1. Use an isolated, level test line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra=...
 local protocol="ChristmasTurtles.scout.1"
@@ -133,11 +133,13 @@ local function below(id)
 end
 local terrain={}
 local drops={["minecraft:stone"]="minecraft:cobblestone",
+  ["minecraft:coal_ore"]="minecraft:coal",["minecraft:deepslate_coal_ore"]="minecraft:coal",
   ["minecraft:deepslate"]="minecraft:cobbled_deepslate",
   ["minecraft:grass_block"]=marker,["minecraft:podzol"]=marker,
   ["minecraft:mycelium"]=marker}
 for name in ([[
 stone granite diorite andesite deepslate tuff calcite dirt coarse_dirt grass_block
+coal_ore deepslate_coal_ore
 rooted_dirt podzol mycelium mud clay sand red_sand gravel sandstone red_sandstone
 snow snow_block short_grass tall_grass fern large_fern dead_bush netherrack
 ]]):gmatch("%S+") do terrain["minecraft:"..name]=true end
