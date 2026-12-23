@@ -1,4 +1,4 @@
-# Crafty 0.6.1 | Academy workshop
+# Crafty 0.6.2 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/8e0152a8b4813e480ecfb5c80c780dccacc9cf7b/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/7f793d1f60055d4b446ebb9b6b8e9b70d998aa40/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -61,9 +61,11 @@ Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, 
 
 ## Workshop supplies
 
-For a vanilla Minecraft barrel, run `crafty dock plan barrel 1` and then `crafty dock make barrel 1`. The dock uses six planks and two wooden slabs. When starting with only planks, provide nine matching vanilla planks. Crafty makes six slabs and leaves four spare. Three barrels take 21 matching planks with no slabs left over. The standalone bench needs both components already prepared.
+For a vanilla Minecraft barrel, provide six matching vanilla planks and two ready-made wooden slabs of one type. Run `crafty dock plan barrel 1`. Check that the plan shows a barrel step without a slabs step, then run `crafty dock make barrel 1`. The standalone bench needs both components already prepared.
 
-Crafty selects the most plentiful vanilla plank type. If enough wooden slabs of a single vanilla type are already stocked, they can differ from the planks. Otherwise Crafty prepares slabs of the chosen plank type. This recipe produces minecraft:barrel. The wired storage search still covers chests only.
+**Shelf incident.** A multiplayer slab step returned cluttered:small_shelf. The installed Cluttered recipe takes three spruce slabs, while the vanilla slab recipe takes three planks. The cause is unconfirmed. Remove leftover items from the turtle before retrying. Crafty 0.6.2 pauses automatic spruce slab production. Spruce planks can still form the barrel sides and stocked spruce slabs can still be used. Ready-made slabs can differ from the planks.
+
+With nine oak planks, the dock can prepare six oak slabs and leave four spare after one barrel. Crafty can also use other vanilla planks for the slab step when spruce is the most abundant wood. Slabs are crafted one recipe at a time. Crafty checks the full grid before consuming materials and reports the actual slot 16 result on a mismatch. A mismatched craft can still consume one batch. The wired storage search still covers chests only.
 
 | Recipe | One batch uses | Produces |
 |---|---|---|
