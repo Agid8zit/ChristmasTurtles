@@ -1,4 +1,4 @@
--- Crafty 0.6.2 | ChristmasTurtles
+-- Crafty 0.6.3 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -99,7 +99,7 @@ if dock then
 end
 local cc = "computercraft:"
 local items = {
-  Y="minecraft:oak_slab", y="minecraft:oak_planks",
+  Y="wooden slabs (one type)",
   S="minecraft:stone", R="minecraft:redstone", G="minecraft:glass_pane",
   M=cc.."wired_modem", P="create:precision_mechanism",
   B="create:brass_casing", I="create:iron_sheet",
@@ -117,7 +117,6 @@ local items = {
 }
 local recipes = {
   barrel = {"WYWW WWYW", "minecraft:barrel", 1},
-  slabs = {"yyy      ", items.Y, 6},
   sticks = {"W  W     ", "minecraft:stick", 4},
   panes = {"VVVVVV   ", "minecraft:glass_pane", 16},
   kelp = {"T        ", "minecraft:dried_kelp", 9, unpackFrom=items.T},
@@ -178,10 +177,14 @@ if heated then
   end
 end
 local buffers = {16,15,14,13,12,8,4}
+-- Alternate building recipes must be selected by a player.
+local function stockOnly(id)
+  return id==items.Y or id:match("_slab$") or id:match("_stairs$")
+end
 -- One preferred recipe per output. Keep zinc an explicit alternative.
 local producers={}
 for name,entry in pairs(recipes) do
-  if name~="zincalloy" and not entry.smelt then
+  if name~="zincalloy" and not entry.smelt and not stockOnly(entry[2]) then
     assert(not producers[entry[2]],"Choose a preferred recipe for "..entry[2])
     producers[entry[2]]=name
   end
@@ -199,10 +202,11 @@ local processing={
   [items.L]="Cook kelp in a furnace or smoker",
 }
 local raw={}
-for symbol in ("SDRFuzWOTaky"):gmatch(".") do
+for symbol in ("SDRFuzWOTak"):gmatch(".") do
   if items[symbol] then raw[items[symbol]]=true end
 end
 local function reason(id)
+  if stockOnly(id) then return "Supply ready-made pieces" end
   if processing[id] then return processing[id] end
   if raw[id] then return "Supply" end
   return "No pattern"
@@ -259,6 +263,10 @@ if key=="casing" then
 end
 if key then key=producers[key] or producers["create:"..key] or producers["minecraft:"..key] or key end
 local r = recipes[key]
+if key and (key=="slab" or key=="slabs" or key=="stairs" or stockOnly(key) or (r and stockOnly(r[2]))) then
+  print("Stock only. Supply ready-made slabs or stairs.")
+  return
+end
 if not r or (cmd~="make" and cmd~="plan") then
   if key then print("Unknown recipe: "..key) end
   print("crafty list | gaps")
@@ -273,37 +281,24 @@ if not batches or batches<1 or batches>999 or batches%1~=0 then
   print("Use 1-999 whole batches.")
   return
 end
--- Resolve one vanilla slab recipe for this order. Prefer stocked slabs
--- when they cover the barrel order, even if the planks are another wood.
+-- Pick the plank and slab species independently from existing stock.
 local function chooseTimber(stock)
-  local best,ready,alternative
-  local most,available,altCount=-1,0,0
+  local best,ready=items.W,"wooden slabs (one type)"
+  local most,available=0,0
   for species in ("oak spruce birch jungle acacia dark_oak mangrove cherry crimson warped bamboo"):gmatch("%S+") do
     local base="minecraft:"..species
     local planks=stock[base.."_planks"] or 0
     local slabs=stock[base.."_slab"] or 0
-    if planks>most then best,most=base,planks end
-    if slabs>available then ready,available=base,slabs end
-    if species~="spruce" and planks>altCount then alternative,altCount=base,planks end
+    if planks>most then best,most=base.."_planks",planks end
+    if slabs>available then ready,available=base.."_slab",slabs end
   end
-  local slabWood=best
-  if key=="barrel" and available>=2*batches then
-    slabWood=ready
-  elseif best=="minecraft:spruce" and alternative then
-    slabWood=alternative
-  end
-  producers[items.Y]=nil
-  items.y=slabWood.."_planks"
-  items.Y=slabWood.."_slab"
-  recipes.slabs[2]=items.Y
-  producers[items.Y]="slabs"
-  return best.."_planks"
+  items.Y=ready
+  return best
 end
 local cells,need=layout(r)
-print(batches*r[3].." x "..(key=="slabs" and "wooden slabs" or r[2]))
+print(batches*r[3].." x "..r[2])
 if not dock then
   for id,count in pairs(need) do
-    if id==items.Y then id="wooden slabs (one type)" elseif id==items.y then id=items.W end
     print("Need "..count*batches.." "..id)
   end
 end
@@ -372,19 +367,7 @@ local function buildPlan(name,count,stock)
   for id,qty in pairs(stock) do
     if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
   end
-  if name=="barrel" or name=="slabs" then wood=chooseTimber(stock) end
-  if (name=="barrel" or name=="slabs") and items.y=="minecraft:spruce_planks" then
-    local missing=2*count-(stock[items.Y] or 0)
-    if name=="slabs" or missing>0 then
-      print("Spruce slab crafting paused (shelf).")
-      if name=="barrel" then
-        print("Supply "..missing.." more spruce slab(s)")
-        print("or "..3*math.ceil(missing/6).." other planks.")
-      else print("Supply non-spruce planks.") end
-      print("Nothing moved.")
-      return
-    end
-  end
+  if name=="barrel" then wood=chooseTimber(stock) end
   -- Keep produced charcoal separate from fuel already in storage. Plan
   -- ignition explicitly, never by recursively requesting its own fuel.
   local produced=0
@@ -460,7 +443,7 @@ local function buildPlan(name,count,stock)
             missing=missing-runs*per
           end
         end
-        if missing>0 and smelts[id] then
+        if missing>0 and smelts[id] and not stockOnly(id) then
           local process=smelts[id]
           if active[process] then error("Smelting loop at "..path,0) end
           expand(process,missing,path.." -> "..process)
@@ -538,7 +521,7 @@ local function check(count)
     for _,v in pairs(peripheral.call("front","list")) do
       totals[v.name]=(totals[v.name] or 0)+v.count
     end
-    if key=="barrel" or key=="slabs" then
+    if key=="barrel" then
       local wood=chooseTimber(totals)
       cells,need=layout(r,wood)
     end
@@ -642,7 +625,6 @@ local function craft(count,recipe,layout)
   if not out or out.name~=recipe[2] or out.count~=count*recipe[3] then
     print("Expected "..recipe[2])
     print("Slot 16: "..(out and (out.count.." "..out.name) or "empty"))
-    if recipe==recipes.slabs then print("Input: "..items.y) end
     print("Stopped. Check turtle.")
     return false
   end
@@ -733,12 +715,7 @@ local function run()
       local done=0
       while done<step.count do
         local count=math.min(step.count-done,math.floor(64/recipe[3]))
-        if recipe==recipes.slabs then count=1 end
         if not check(step.count-done) then return end
-        if recipe==recipes.slabs and items.y=="minecraft:spruce_planks" then
-          print("Spruce slabs paused. Use other planks.")
-          return
-        end
         if not craft(count,recipe,cells) then
           print("Stopped at "..step.name..". Check stock before retry.")
           return
