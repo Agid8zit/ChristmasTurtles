@@ -1,4 +1,4 @@
-# Crafty 0.4 | Academy workshop
+# Crafty 0.4.1 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e3df3ace6272f6c122226431679c81d1f91a56a1/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/3720fec65bbd4fcdeba7628bbe216179036ee8ed/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -58,6 +58,19 @@ If prerequisites are missing at planning time, nothing moves. Leave room in the 
 Iron is the default for alloy. Use `crafty dock make zincalloy` explicitly to spend zinc instead. Both nugget recipes can use ingots. For each new recipe, add a grid and output to the Lua recipe table and assign any new ingredient symbols in the items table. The planner indexes outputs automatically. Choose one preferred producer for alternate recipes.
 
 Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, shared iron shortages, blocked delivery and missing patterns. The recursive planner still needs in-game testing.
+
+## Workshop supplies
+
+| Recipe | One batch uses | Produces |
+|---|---|---|
+| sticks | 2 matching planks | 4 sticks |
+| panes | 6 plain glass blocks | 16 glass panes |
+| kelp | 1 dried kelp block | 9 dried kelp |
+| furnace | 8 cobblestone | 1 furnace |
+
+Wired wrench and computer orders make missing sticks and panes automatically. Belt and andesite funnel orders use loose dried kelp first, then unpack blocks. Try `crafty dock plan belt 2`. With one loose piece and one dried kelp block, the order needs two more pieces. Cook two raw kelp in a furnace or smoker and put the results in network storage. The blocked plan leaves the block intact.
+
+Crafty can craft a furnace. Smelting sand into glass and cooking raw kelp still require separate processing. The current recipe book has no unknown inputs in `crafty gaps`. Use a dock plan to check actual shortages.
 
 ## Create starter workshop
 
