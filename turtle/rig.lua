@@ -1,6 +1,6 @@
 -- Portable wired modem switch for Create 6.0.10 + Create Connected 1.3.4.
 -- At start the turtle occupies the future gap, looking at the full modem.
-local mode,extra=...
+local mode,duration,extra=...
 local t=assert(turtle,"Run on a mining turtle")
 local modem="computercraft:wired_modem_full"
 local parts={"create:deployer","create_connected:kinetic_battery","minecraft:cobblestone"}
@@ -36,8 +36,11 @@ local function move()
   assert(t.forward())
 end
 local function run()
-  assert(not extra and (mode=="fit" or mode=="on" or mode=="off" or mode=="status"),
-         "rig status | fit | on | off")
+  assert(not extra and (mode=="on" or mode=="off" or
+         (not duration and (mode=="fit" or mode=="status"))),
+         "rig status | fit | on [seconds] | off [seconds]")
+  local pulse=tonumber(duration or "1.2")
+  assert(pulse and pulse>=0.1 and pulse<=2,"Use 0.1 to 2 seconds")
   local before=sharing()
   print("Sharing",before and "on" or "off")
   if mode=="status" or (mode~="fit" and before==(mode=="on")) then return end
@@ -77,11 +80,11 @@ local function run()
   if not aligned then reason="Check shaft and facing"
   elseif b.power~=0 then reason="Battery has outside redstone"
   elseif mode~="fit" then
-    -- At 64 RPM extension takes ~8 ticks. Cut power before a second use.
-    -- The modem is checked again after recovery. Never retry blindly.
+    -- Allow for spin-up. Long pulses may click twice, so verify after recovery.
+    print("Battery pulse",pulse,"seconds")
     local ok,err=pcall(function()
       rs.setOutput("front",true)
-      sleep(0.85)
+      sleep(pulse)
     end)
     rs.setOutput("front",false)
     if not ok then error(err,0) end
