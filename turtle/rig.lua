@@ -3,7 +3,7 @@
 local mode,extra=...
 local t=assert(turtle,"Run on a mining turtle")
 local modem="computercraft:wired_modem_full"
-local parts={"create:deployer","create_connected:kinetic_battery"}
+local parts={"create:deployer","create_connected:kinetic_battery","minecraft:cobblestone"}
 local right={north="east",east="south",south="west",west="north"}
 local function check(id)
   local ok,b=t.inspect()
@@ -42,7 +42,7 @@ local function run()
   print("Sharing",before and "on" or "off")
   if mode=="status" or (mode~="fit" and before==(mode=="on")) then return end
   local fuel=t.getFuelLevel()
-  assert(fuel=="unlimited" or fuel>=6,"Need 6 fuel")
+  assert(fuel=="unlimited" or fuel>=8,"Need 8 fuel")
   for _,side in ipairs(rs.getSides()) do
     assert(not rs.getOutput(side),"Turn off turtle output: "..side)
   end
@@ -52,8 +52,22 @@ local function run()
   end
   -- Positive X is right of the starting pose, positive Z is behind.
   turnR(); turnR()
+  -- CC tries the far face before the floor. Give it a horizontal face.
+  move()
+  local occupied=t.inspect()
+  if occupied then
+    assert(t.back())
+    turnR(); turnR()
+    error("Clear the second space behind me for the backstop",0)
+  end
+  put(3)
+  assert(t.back())
   local d=put(1) -- (0,1), front points back at the gap
   print("Deployer",d.facing,"axis first",d.axis_along_first)
+  if not right[d.facing] then
+    take(1); move(); take(3); assert(t.back()); turnR(); turnR()
+    error("Deployer still vertical. No pulse sent.",0)
+  end
   turnL(); move(); move(); turnR(); move(); turnR() -- (2,1), looking left
   local b=put(2) -- (1,1), active shaft should point at the Deployer
   print("Battery",b.facing,"level",b.level)
@@ -75,7 +89,8 @@ local function run()
   end
   take(2)
   move(); take(1)
-  turnR(); move(); turnL(); move(); turnR()
+  move(); turnL(); take(3)
+  turnR(); turnR(); move()
   local after=sharing()
   print("Back at gap. Sharing",after and "on" or "off")
   if reason then error(reason,0) end
