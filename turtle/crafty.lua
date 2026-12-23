@@ -1,4 +1,4 @@
--- Crafty 0.3.1 | ChristmasTurtles
+-- Crafty 0.4 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local dock=cmd=="dock"
@@ -42,7 +42,8 @@ local items = {
   w="create:water_wheel", p="create:propeller", q="create:whisk",
   b="create:brass_sheet", h="create:brass_hand", e="create:electron_tube",
   g="create:golden_sheet", s="minecraft:stick", c="create:copper_sheet",
-  u="minecraft:copper_ingot", f="create:fluid_pipe"
+  u="minecraft:copper_ingot", f="create:fluid_pipe",
+  z="create:zinc_ingot", Q="create:polished_rose_quartz"
 }
 local recipes = {
   cable = {" S SRS S ", cc.."cable", 6},
@@ -53,6 +54,8 @@ local recipes = {
   relay = {"SRSRMRSRS", cc.."redstone_relay", 1},
   battery = {" P  B IRI", "create_connected:kinetic_battery", 8},
   nuggets = {"F        ", "minecraft:iron_nugget", 9},
+  zincnuggets = {"z        ", "create:zinc_nugget", 9},
+  tube = {"Q  I     ", "create:electron_tube", 1},
   ironblock = {"FFFFFFFFF", "minecraft:iron_block", 1},
   alloy = {"ND DN    ", "create:andesite_alloy", 1},
   zincalloy = {"ZD DZ    ", "create:andesite_alloy", 1},
@@ -87,11 +90,68 @@ local recipes = {
 }
 local grid = {1,2,3,5,6,7,9,10,11}
 local buffers = {16,15,14,13,12,8,4}
+-- One preferred recipe per output. Keep zinc an explicit alternative.
+local producers={}
+for name,entry in pairs(recipes) do
+  if name~="zincalloy" then
+    assert(not producers[entry[2]],"Choose a preferred recipe for "..entry[2])
+    producers[entry[2]]=name
+  end
+end
+local processing={
+  [items.K]="Use alloy on a stripped log",
+  [items.B]="Use brass ingot on a stripped log",
+  [items.I]="Press iron ingots",
+  [items.c]="Press copper ingots",
+  [items.b]="Press brass ingots",
+  [items.g]="Press gold ingots",
+  [items.P]="Sequenced assembly",
+  [items.Q]="Polish rose quartz with sandpaper",
+}
+local raw={}
+for symbol in ("SDRFuzW"):gmatch(".") do raw[items[symbol]]=true end
+local function reason(id)
+  if processing[id] then return processing[id] end
+  if raw[id] then return "Supply" end
+  return "No pattern"
+end
+local function layout(recipe,wood)
+  local gridCells,counts,order={},{},{}
+  for i,slot in ipairs(grid) do
+    local symbol=recipe[1]:sub(i,i)
+    if symbol~=" " then
+      local id=assert(items[symbol],"Unknown recipe symbol "..symbol)
+      if id==items.W and wood then id=wood end
+      if not counts[id] then order[#order+1]=id end
+      counts[id]=(counts[id] or 0)+1
+      gridCells[#gridCells+1]={slot=slot,id=id}
+    end
+  end
+  return gridCells,counts,order
+end
 if cmd=="list" then
   local names={}
   for name in pairs(recipes) do names[#names+1]=name end
   table.sort(names)
   print(table.concat(names," "))
+  return
+end
+if cmd=="gaps" then
+  local missing={}
+  for name,entry in pairs(recipes) do
+    local _,counts=layout(entry)
+    for id in pairs(counts) do
+      if not producers[id] and reason(id)=="No pattern" then
+        missing[id]=missing[id] or {}
+        table.insert(missing[id],name)
+      end
+    end
+  end
+  print("Missing patterns and consumers")
+  for id,names in pairs(missing) do
+    table.sort(names)
+    print(id.." -> "..table.concat(names,", "))
+  end
   return
 end
 if key=="casing" then
@@ -100,12 +160,11 @@ if key=="casing" then
   print("mine the casing into the input.")
   return
 end
-for name,entry in pairs(recipes) do
-  if entry[2]=="create:"..(key or "") and name~="zincalloy" then key=name break end
-end
+if key then key=producers[key] or producers["create:"..key] or key end
 local r = recipes[key]
 if not r or (cmd~="make" and cmd~="plan") then
-  print("crafty list")
+  if key then print("Unknown recipe: "..key) end
+  print("crafty list | gaps")
   print("crafty plan <recipe> [batches]")
   print("crafty make <recipe> [batches]")
   print("crafty dock scan | plan | make")
@@ -116,17 +175,11 @@ if not batches or batches<1 or batches>999 or batches%1~=0 then
   print("Use 1-999 whole batches.")
   return
 end
-local pattern,product,yield = r[1],r[2],r[3]
-local need,cells = {},{}
-for i,slot in ipairs(grid) do
-  local id = items[pattern:sub(i,i)]
-  if id then
-    need[id]=(need[id] or 0)+1
-    cells[#cells+1]={slot=slot,id=id}
-  end
+local cells,need=layout(r)
+print(batches*r[3].." x "..r[2])
+if not dock then
+  for id,count in pairs(need) do print("Need "..count*batches.." "..id) end
 end
-print(batches*yield.." x "..product)
-for id,count in pairs(need) do print("Need "..count*batches.." "..id) end
 if cmd=="plan" and not dock then return end
 if not t or (cmd=="make" and not t.craft) then
   print("Equip a crafting table first.")
@@ -160,23 +213,89 @@ local function abort(reason)
   return false
 end
 local sources={}
-local function check(count,allowConversion)
-  if cmd=="make" and not empty() then print("Empty turtle first.") return false end
+local function scan(filter)
   local totals={}
   sources={}
-  if dock then
-    for _,name in ipairs(boxes) do
-      local contents=modem.callRemote(name,"list")
-      for slot,v in pairs(contents) do
-        if need[v.name] or (allowConversion and v.name==items.F)
-            or (need[items.W] and v.name:match("_planks$")) then
-          totals[v.name]=(totals[v.name] or 0)+v.count
+  for _,name in ipairs(boxes) do
+    local contents=modem.callRemote(name,"list")
+    for slot,v in pairs(contents) do
+      if not filter or filter[v.name] then
+        totals[v.name]=(totals[v.name] or 0)+v.count
+        if filter then
           local list=sources[v.name] or {}
           list[#list+1]={box=name,slot=slot,left=v.count}
           sources[v.name]=list
         end
       end
     end
+  end
+  return totals
+end
+
+-- Simulate the whole order against a private stock ledger. Only the root
+-- is a production order. Its prerequisites may be satisfied from stock.
+local function buildPlan(name,count,stock)
+  local steps,short,paths,used,extra,active={},{},{},{},{},{}
+  local wood
+  for id,qty in pairs(stock) do
+    if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
+  end
+  local function expand(job,n,path)
+    local entry=recipes[job]
+    active[job]=true
+    local _,counts,order=layout(entry,wood)
+    for _,id in ipairs(order) do
+      local required=counts[id]*n
+      local take=math.min(required,stock[id] or 0)
+      stock[id]=(stock[id] or 0)-take
+      local recycled=math.min(extra[id] or 0,take)
+      extra[id]=(extra[id] or 0)-recycled
+      if take>recycled then used[id]=(used[id] or 0)+take-recycled end
+      local missing=required-take
+      if missing>0 then
+        local child=producers[id]
+        if child then
+          if active[child] then error("Recipe loop: "..path.." -> "..child,0) end
+          local per=recipes[child][3]
+          local runs=math.ceil(missing/per)
+          expand(child,runs,path.." -> "..child)
+          stock[id]=runs*per-missing
+          extra[id]=stock[id]
+        else
+          short[id]=(short[id] or 0)+missing
+          paths[id]=paths[id] or {}
+          table.insert(paths[id],path.." needs "..missing)
+        end
+      end
+    end
+    active[job]=nil
+    steps[#steps+1]={name=job,count=n,wood=wood}
+  end
+  expand(name,count,name)
+  local lines={}
+  local function line(str) lines[#lines+1]=str end
+  for id,n in pairs(used) do line("Use "..n.." "..id) end
+  for _,step in ipairs(steps) do
+    line(step.name.." x"..step.count.." -> "..step.count*recipes[step.name][3])
+  end
+  for id,n in pairs(extra) do if n>0 then line("Spare "..n.." "..id) end end
+  for id,n in pairs(short) do
+    line("Short "..n.." "..id)
+    line("  "..(id==wood and "Supply matching planks" or reason(id)))
+    for _,path in ipairs(paths[id]) do line("  "..path) end
+  end
+  local report=table.concat(lines,"\n")
+  if cmd=="plan" and textutils and textutils.pagedPrint then textutils.pagedPrint(report)
+  else print(report) end
+  if next(short) then print("Blocked. Nothing moved.") return end
+  return steps
+end
+
+local function check(count)
+  if not empty() then print("Empty turtle first.") return false end
+  local totals={}
+  if dock then
+    totals=scan(need)
   else
     if not inventory("front") or not inventory("bottom") then
       print("Need input in front, output below.")
@@ -201,29 +320,11 @@ local function check(count,allowConversion)
     for _,cell in ipairs(cells) do if cell.id==items.W then cell.id=best end end
   end
   local ready=true
-  local ingots=0
-  if allowConversion then
-    local required=need[items.N]*count
-    local loose=totals[items.N] or 0
-    local per=recipes.nuggets[3]
-    if loose<required then
-      ingots=math.ceil((required-loose)/per)
-      local available=totals[items.F] or 0
-      print("Loose nuggets: "..loose.."/"..required)
-      print("Convert "..ingots.." iron ingot(s) to "..ingots*per.." nuggets")
-      print("Spare nuggets: "..(loose+ingots*per-required))
-      if available<ingots then
-        print("Short "..(ingots-available).." minecraft:iron_ingot")
-        ready=false
-      end
-      totals[items.N]=loose+ingots*per
-    end
-  end
   for id,num in pairs(need) do
     local missing=num*count-(totals[id] or 0)
     if missing>0 then print("Short "..missing.." "..id) ready=false end
   end
-  return ready,ingots
+  return ready
 end
 
 local function loadDock(count,layout)
@@ -308,27 +409,26 @@ local function craft(count,recipe,layout)
 end
 
 local function run()
-  local ready,ingots=check(batches,dock and key=="alloy")
-  if not ready then return end
-  if cmd=="plan" then
-    print("Stock ready. Nothing moved.")
-    return
+  local steps={{name=key,count=batches}}
+  if dock then
+    steps=buildPlan(key,batches,scan())
+    if not steps then return end
+    if cmd=="plan" then print("Stock ready. Nothing moved.") return end
   end
-  -- Bound conversions by the original shortage, even if another worker
-  -- removes the nuggets between depositing and rescanning the network.
-  local rescan=ingots>0
-  while ingots>0 do
-    local count=math.min(ingots,math.floor(64/recipes.nuggets[3]))
-    if not craft(count,recipes.nuggets,{{id=items.F,slot=1}}) then return end
-    ingots=ingots-count
-  end
-  local done=0
-  while done<batches do
-    local count=math.min(batches-done,math.floor(64/yield))
-    if (rescan or done>0) and not check(batches-done) then break end
-    if not craft(count,r,cells) then break end
-    done=done+count
-    print("Delivered "..done*yield.."/"..batches*yield)
+  -- Recheck every step, but never expand the order again during execution.
+  for _,step in ipairs(steps) do
+    local recipe=recipes[step.name]
+    cells,need=layout(recipe,step.wood)
+    local done=0
+    while done<step.count do
+      local count=math.min(step.count-done,math.floor(64/recipe[3]))
+      if not check(step.count-done) or not craft(count,recipe,cells) then
+        print("Stopped at "..step.name..". Check stock before retry.")
+        return
+      end
+      done=done+count
+      print(step.name.." delivered "..done*recipe[3].."/"..step.count*recipe[3])
+    end
   end
 end
 local selected=t.getSelectedSlot()
