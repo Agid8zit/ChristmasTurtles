@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.11. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.12. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -162,11 +162,15 @@ local function status()
   if not s then print("No job") return end
   if s.room then
     local r=s.room
-    print(s.mode,r.probe and "probe Y" or r.legs and "spokes Y" or r.full and "layer Y" or "room Y",dockY-s.target,"height",s.h)
+    print(s.mode,r.radius and "quarry Y" or r.corners and "corners Y" or r.probe and "probe Y" or r.legs and "spokes Y" or r.full and "layer Y" or "room Y",dockY-s.target,"height",s.h)
+    if r.radius then print("Ring",r.ring,"/",16*r.radius) end
     if r.legs then
+      local reached=0
       for i,leg in ipairs(r.legs) do
-        print(leg.name,leg.reached.."/"..r.range,leg.limit and "limit X Z "..leg.limit or leg.complete and "done" or i==r.leg and "current" or "")
+        if leg.complete and not leg.limit then reached=reached+1 end
+        print(leg.name,leg.reached.."/"..(leg.range or r.range),leg.limit and "limit X Z "..leg.limit or leg.complete and "done" or i==r.leg and "current" or "")
       end
+      if r.corners then print("Corners reached",reached,"/ 4") end
       if r.last then print("Last confirmed X Y Z",r.last) end
     end
     print("Columns",s.room.cleared,"/",s.room.total,"Moves",s.steps)
@@ -190,7 +194,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.11") return end
+if cmd=="version" then print("Miner 1.12") return end
 local function signalDock()
   local flag="/ct-sort-signal"
   if cmd=="signal" then
@@ -567,13 +571,15 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other,rooms=s.rooms,rays=s.rays}
+     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other,rooms=s.rooms,rays=s.rays,quarries=s.quarries}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
 local layer=cmd=="layer"
-local probe=cmd=="probe"
+local corners=cmd=="corners"
+local quarry=cmd=="quarry"
+local probe=cmd=="probe" or corners
 local spokes=cmd=="spokes" or probe
 if cmd=="range" then
   local sim=number(p1,32)
@@ -589,7 +595,7 @@ if cmd=="range" then
   print("Estimate only. Server controls loading.")
   return
 end
-if layer or spokes then cmd="room" end
+if layer or spokes or quarry then cmd="room" end
 if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner chunk X Y Z facing | chunk plan N")
   print("miner ore on|off|status|limit N")
@@ -599,6 +605,8 @@ if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume
   print("miner layer <Y> <height> [plan] 16x16")
   print("miner range <simulation> [roam chunks]")
   print("miner probe <Y> <radius> [plan]")
+  print("miner corners <Y> <radius> [plan]")
+  print("miner quarry <Y> <radius> <height> [plan]")
   print("miner spokes <Y> <radius> [height] [plan]")
   print("miner stairs <steps>")
   print("miner branch left|right | stairs match")
@@ -690,6 +698,40 @@ local function safeColumns(d,h,full)
   local start=assert(cell(c,path[d].x,path[d].z))
   return free,start
 end
+-- Coordinates measured from the NW corner of the dock chunk.
+local function grid(c,x,z)
+  local u,v=world(c,x,z)
+  return u-c.x+c.x%16,v-c.z+c.z%16
+end
+local function line(c,card,n)
+  return string.rep(tostring((card-compass[c.face])%4),n)
+end
+local function ringRoute(c,k)
+  -- From the preceding NW corner, finish at the new NW corner.
+  local span=15+2*k
+  return line(c,0,1)..line(c,1,span-1)..line(c,2,span)..line(c,3,span)..line(c,0,span)
+end
+local function ringHome(r,u,v,dir)
+  local k,c=r.ring,s.chunk
+  local lo,hi=1-k,14+k
+  local a,b=math.max(lo,math.min(hi,u)),math.max(lo,math.min(hi,v))
+  -- Only use the completed inner square. Its NW corner has a known
+  -- stair-safe approach. The last one or two moves reach this column.
+  local east,south=line(c,1,a-lo),line(c,2,b-lo)
+  local shortcut=r.anchor..line(c,3,k-1)..line(c,0,k-1)
+  shortcut=shortcut..((b==lo or a==hi) and east..south or south..east)
+  -- At a corner use its already mined neighbour, never the next side.
+  if v~=b and u~=a then
+    if u>hi and v<lo or u<lo and v>hi then
+      shortcut=shortcut..line(c,v<lo and 0 or 2,1)..line(c,u<lo and 3 or 1,1)
+    else
+      shortcut=shortcut..line(c,u<lo and 3 or 1,1)..line(c,v<lo and 0 or 2,1)
+    end
+  elseif u~=a then shortcut=shortcut..line(c,u<lo and 3 or 1,1)
+  else shortcut=shortcut..line(c,v<lo and 0 or 2,1) end
+  local direct=r.home..dir
+  return #shortcut<#direct and shortcut or direct
+end
 local function roomPlan(d,h,full)
   local c=s.chunk
   local free,start=safeColumns(d,h,full)
@@ -716,24 +758,72 @@ local function roomPlan(d,h,full)
     end
   end
   assert(count>0,"No safe exit. Try the other branch or another Y")
-  print(s.left and "Left" or "Right",full and "layer Y" or "room Y",dockY-d,"to",dockY-d+h-1)
-  print("Columns",count,"Volume",count*h)
-  if full then
+  if not quarry then
+    print(s.left and "Left" or "Right",full and "layer Y" or "room Y",dockY-d,"to",dockY-d+h-1)
+    print("Columns",count,"Volume",count*h)
+  end
+  if full and not quarry then
     local skipped=0
     for _ in pairs(free) do skipped=skipped+1 end
     print("16x16 reserved",256-count-skipped,"unreachable",skipped)
     print("Outer faces left unsealed")
-  else print("14x14 inside walls, stairs reserved") end
+  elseif not full then print("14x14 inside walls, stairs reserved") end
   return {full=full,start=start,moves=moves,mask=mask,done=string.rep(".",256),home="",total=count,cleared=0}
+end
+local function wideCheck(d,h)
+  local c=s.chunk
+  local last=math.min(c.old,d+4)
+  assert(last<d-h or last==0 or cell(c,0,last),
+    "Old straight stair crosses this cut. Choose a deeper Y")
+end
+local function quarryPlan(d,h,radius)
+  wideCheck(d,h)
+  local c=s.chunk
+  local r=roomPlan(d,h,true)
+  local function open(id) return r.mask:sub(id,id)=="+" end
+  for i=0,15 do
+    assert(open(i+1) and open(241+i) and open(16*i+1) and open(16*i+16),
+      "Dock perimeter blocked. Try a deeper Y or other branch")
+  end
+  local function toCorner(id) return id==1 end
+  r.anchor=assert(walk(c,r.start,open,toCorner,{F,R,B,L}))
+  local at=r.start
+  for i=1,#r.moves do at=neighbor(c,at,tonumber(r.moves:sub(i,i))%4) end
+  local exit=assert(walk(c,at,function(id) return open(id) or id==r.start end,toCorner,{F,R,B,L}))
+  r.moves=r.moves..exit:gsub("%d",function(n) return tostring(tonumber(n)+4) end)
+  r.radius,r.ring,r.full=radius,0,nil
+  local width=16+32*radius
+  r.total=r.total+width*width-256
+  print("Quarry",width.."x"..width,"height",h)
+  print(s.left and "Left" or "Right","Y",dockY-d,"to",dockY-d+h-1)
+  print("Dock columns skipped",width*width-r.total)
+  print("Columns",r.total,"Volume",r.total*h)
+  local x,z=c.x-c.x%16-radius*16,c.z-c.z%16-radius*16
+  print("X",x,"to",x+width-1)
+  print("Z",z,"to",z+width-1)
+  print("Mining moves at least",r.total*(2*h-1))
+  print("Test corners first. Keep loaded.")
+  return r
+end
+local function advanceRing()
+  local r=s.room
+  if not r.radius or s.d<#r.moves or r.ring==16*r.radius then return end
+  local u,v=grid(s.chunk,s.x,s.z)
+  assert(u==-r.ring and v==u,"Ring start mismatch")
+  r.ring=r.ring+1
+  r.moves=ringRoute(s.chunk,r.ring)
+  s.d,s.len,s.lastTrip=0,#r.moves,nil
+  print("Quarry ring",r.ring,"/",16*r.radius)
 end
 local function spokePlan(d,h,radius)
   local c=s.chunk
   local free,start=safeColumns(d,h,true)
   local mask=string.rep(".",256)
-  local r={legs={},leg=1,probe=probe,start=start,range=radius*16-1,
+  if corners then wideCheck(d,h) end
+  local r={corners=corners,legs={},leg=1,probe=probe,start=start,range=radius*16-1,
     done=mask,home="",cleared=0,total=0}
   local fuel=0
-  print(probe and "Probe 1x1" or "Spokes 1x"..h,"Y",dockY-d,"radius",radius)
+  print(corners and "Corners 1x1" or probe and "Probe 1x1" or "Spokes 1x"..h,"Y",dockY-d,"radius",radius)
   for cardinal=0,3 do
     local dir=(cardinal-compass[c.face])%4
     local approach
@@ -770,6 +860,18 @@ local function spokePlan(d,h,radius)
     r.legs[#r.legs+1]=leg
     r.total=r.total+r.range
     local a,b=world(c,x+r.range*dx[dir],z+r.range*dz[dir])
+    if corners then
+      -- Reuse the cardinal probe, then follow the inside of the far wall.
+      local u,v=grid(c,x,z)
+      local side=(dir+1)%4
+      local extra=r.range+({15-u,15-v,u,v})[cardinal+1]
+      leg.turn={dir=side,x=x+r.range*dx[dir],z=z+r.range*dz[dir]}
+      leg.range=r.range+extra
+      leg.name=({"NE","SE","SW","NW"})[cardinal+1]
+      leg.moves=leg.moves..string.rep(tostring(side),extra)
+      r.total=r.total+extra
+      a,b=world(c,leg.turn.x+extra*dx[side],leg.turn.z+extra*dz[side])
+    end
     print(leg.name,"end X Z",a,b,"length",#leg.moves)
     fuel=fuel+2*h*#leg.moves
   end
@@ -787,20 +889,35 @@ end
 local function finishColumn()
   local r=s.room
   local id=cell(s.chunk,s.x,s.z)
+  if r.radius and r.ring>0 then
+    local u,v=grid(s.chunk,s.x,s.z)
+    assert(math.max(-u,-v,u-15,v-15)==r.ring,"Ring mismatch")
+    r.home=ringHome(r,u,v,r.moves:sub(s.d,s.d))
+    r.cleared=r.cleared+1
+    s.quarries=s.quarries or {}
+    local key=s.target..":"..s.h
+    local old=s.quarries[key]
+    if not old or old.k<r.ring or (old.k==r.ring and old.n<s.d) then
+      s.quarries[key]={d=s.target,h=s.h,k=r.ring,n=s.d}
+    end
+    return
+  end
   if r.legs then
     local leg=r.legs[r.leg]
     r.home=leg.moves:sub(1,s.d)
     if s.d>leg.entry then
-      assert(not id and onRay(leg,s.x,s.z,r.range),"Spoke path mismatch")
       leg.reached=s.d-leg.entry
+      local ray=leg.reached>r.range and leg.turn or leg
+      local reached=ray==leg and leg.reached or leg.reached-r.range
+      assert(not id and onRay(ray,s.x,s.z,reached),"Spoke path mismatch")
       r.cleared=r.cleared+1
       s.rays=s.rays or {}
-      local key=table.concat({s.target,s.h,leg.dir,leg.x,leg.z},":")
+      local key=table.concat({s.target,s.h,ray.dir,ray.x,ray.z},":")
       local old=s.rays[key]
-      if not old or old.len<leg.reached then
-        s.rays[key]={x=leg.x,z=leg.z,dir=leg.dir,len=leg.reached,d=s.target,h=s.h}
+      if not old or old.len<reached then
+        s.rays[key]={x=ray.x,z=ray.z,dir=ray.dir,len=reached,d=s.target,h=s.h}
       end
-      if leg.reached%16==1 or leg.reached==r.range then
+      if leg.reached%16==1 or leg.reached==(leg.range or r.range) then
         local a,b=world(s.chunk,s.x,s.z)
         print(leg.name,"chunk",math.floor(a/16),math.floor(b/16),"X Z",a,b)
       end
@@ -827,10 +944,14 @@ if cmd=="room" then
   routeState()
   assert(s.chunk,"Requires chunk stairs")
   local radius
-  if spokes then
+  if quarry then
+    assert(p3 and not p5 and not extra and (not p4 or p4=="plan"),"miner quarry <Y> <radius> <height> [plan]")
+    radius=number(p2,32)
+    p2,p3,p4=p3,p4,nil
+  elseif spokes then
     radius=number(p2,32)
     if probe then
-      assert((not p3 or p3=="plan") and not p4,"miner probe <Y> <chunk radius> [plan]")
+      assert((not p3 or p3=="plan") and not p4,"miner probe|corners <Y> <chunk radius> [plan]")
       p2=1
     else
       assert(not p5 and (not p4 or p4=="plan") and not (p3=="plan" and p4),
@@ -843,7 +964,7 @@ if cmd=="room" then
   local height=number(p2,16)
   assert(selected>=height,"Keep the room below dock Y")
   assert(selected<=s.routeDepth,"Build stairs to depth "..selected.." first")
-  room=spokes and spokePlan(selected,height,radius) or roomPlan(selected,height,layer)
+  room=quarry and quarryPlan(selected,height,radius) or spokes and spokePlan(selected,height,radius) or roomPlan(selected,height,layer)
   if p3=="plan" then return end
   p1,p2,p3=1,height,#room.moves
 end
@@ -881,7 +1002,7 @@ if cmd=="room" or cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" 
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
-     left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,rays=s and s.rays,
+     left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,rays=s and s.rays,quarries=s and s.quarries,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
   save()
@@ -939,9 +1060,13 @@ local function inside(x,y,z)
   if stairCell(x,y,z,depth,2) then return true end
   if s.room then
     local id=cell(s.chunk,x,z)
+    if not id and s.room.radius and y>=-depth and y<s.h-depth then
+      local u,v=grid(s.chunk,x,z)
+      return math.max(-u,-v,u-15,v-15)<=16*s.room.radius
+    end
     if not id and s.room.legs and y>=-depth and y<s.h-depth then
       for _,leg in ipairs(s.room.legs) do
-        if onRay(leg,x,z,s.room.range) then return true end
+        if onRay(leg,x,z,s.room.range) or (leg.turn and onRay(leg.turn,x,z,leg.range-s.room.range)) then return true end
       end
     end
     return id and s.room.mask:sub(id,id)=="+" and y>=-depth and y<s.h-depth
@@ -1111,8 +1236,8 @@ local function inspect(dir)
   turn(dir)
   return t["inspect"..(suffix[dir] or "")]()
 end
-local function passage(x,y,z)
-  if inside(x,y,z) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
+local function passage(x,y,z,ignorePlan)
+  if (not ignorePlan and inside(x,y,z)) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
   if s.other and stairCell(x,y,z,s.other.built,stairHeight,s.left and original or companion) then return true end
   if s.chunk then
     -- Keep the former straight exit open at the first bend.
@@ -1125,6 +1250,19 @@ local function passage(x,y,z)
       for drop,mask in pairs(s.rooms) do
         local dy=y+tonumber(drop)
         if dy>=0 and dy<mask:byte(id)-64 then return true end
+      end
+    end
+  end
+  if s.quarries and s.chunk then
+    local u,v=grid(s.chunk,x,z)
+    local k=math.max(-u,-v,u-15,v-15)
+    if k>0 then
+      local span=15+2*k
+      local a,b=u+k,v+k
+      local n=b==0 and a>0 and a or a==span and span+b
+        or b==span and 3*span-a or 4*span-b
+      for _,q in pairs(s.quarries) do
+        if y>=-q.d and y<q.h-q.d and (k<q.k or k==q.k and n<=q.n) then return true end
       end
     end
   end
@@ -1241,8 +1379,13 @@ end
 local function patch(dir)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
   if s.room and s.room.full and not cell(s.chunk,x,z) then return true end
-  if passage(x,y,z) then return true end
+  -- A future column can contain liquid. Temporarily plug exposed
+  -- fluid on the way up, then mine that plug when its column is due.
+  -- Never plug the stair lane, recorded cuts or a cleared column.
+  local ahead=s.room and s.room.radius and dir<4 and s.i<=s.h and inside(x,y,z)
+  if passage(x,y,z,ahead) then return true end
   local ok,b=inspect(dir)
+  if ahead and (not ok or not fluid(b)) then return true end
   if not s.room and ok and s.ore and s.ore.on and ore(b) then
     explore(dir,b)
     ok,b=inspect(dir)
@@ -1460,7 +1603,7 @@ local function nextLeg(atSurface)
   if not r or not r.legs or (s.reason~="Complete" and s.reason~="Range limit") then return false end
   local leg=r.legs[r.leg]
   if not atSurface and (r.probe or r.leg==#r.legs) then return false end
-  assert((leg.limit and r.probe) or (s.d==s.len and leg.reached==r.range),"Incomplete spoke")
+  assert((leg.limit and r.probe) or (s.d==s.len and leg.reached==(leg.range or r.range)),"Incomplete spoke")
   leg.complete=true
   print(leg.name,"returned",atSurface and "to dock" or "to landing")
   if r.leg==#r.legs then return false end
@@ -1521,6 +1664,7 @@ while true do
       s.d=s.d+1
       if s.room then
         finishColumn()
+        advanceRing()
         plan()
       elseif stairs then
         s.routeDepth=math.max(s.routeDepth,s.d)
