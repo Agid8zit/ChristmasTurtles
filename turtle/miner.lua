@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.9. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.9.1. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -183,7 +183,30 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.9") return end
+if cmd=="version" then print("Miner 1.9.1") return end
+local function signalDock()
+  local flag="/ct-sort-signal"
+  if cmd=="signal" then
+    if p1=="on" then
+      local f=assert(fs.open(flag,"w"))
+      f.write("bottom")
+      f.close()
+    elseif p1=="off" then
+      if fs.exists(flag) then fs.delete(flag) end
+    elseif p1 and p1~="test" then error("miner signal [on|off|test]") end
+    if p1~="test" then
+      print("Sort pulse",fs.exists(flag) and "bottom" or "off")
+      return
+    end
+  elseif not fs.exists(flag) then return end
+  assert(not redstone.getOutput("bottom"),"Bottom output already on")
+  redstone.setOutput("bottom",true)
+  local ok,err=pcall(sleep,1)
+  redstone.setOutput("bottom",false)
+  if not ok then error(err,0) end
+  print("Sort pulse sent")
+end
+if cmd=="signal" then signalDock() return end
 if cmd=="status" then status() return end
 local function number(value,limit)
   local n=tonumber(value)
@@ -914,6 +937,7 @@ local function unload()
   print("Deposited",deposited,"Blocked",blocked)
   t.select(1)
   turn(F)
+  if deposited>0 or blocked>0 then signalDock() end
   if blocked>0 then stop("Chest full or filtered. Clear it, then miner resume") end
 end
 local function fluid(b)
