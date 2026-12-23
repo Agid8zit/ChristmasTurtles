@@ -1,4 +1,4 @@
--- Crafty 0.6 | ChristmasTurtles
+-- Crafty 0.6.1 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -99,6 +99,7 @@ if dock then
 end
 local cc = "computercraft:"
 local items = {
+  Y="minecraft:oak_slab", y="minecraft:oak_planks",
   S="minecraft:stone", R="minecraft:redstone", G="minecraft:glass_pane",
   M=cc.."wired_modem", P="create:precision_mechanism",
   B="create:brass_casing", I="create:iron_sheet",
@@ -115,6 +116,8 @@ local items = {
   V="minecraft:glass", T="minecraft:dried_kelp_block", O="minecraft:cobblestone"
 }
 local recipes = {
+  barrel = {"WYWW WWYW", "minecraft:barrel", 1},
+  slabs = {"yyy      ", items.Y, 6},
   sticks = {"W  W     ", "minecraft:stick", 4},
   panes = {"VVVVVV   ", "minecraft:glass_pane", 16},
   kelp = {"T        ", "minecraft:dried_kelp", 9, unpackFrom=items.T},
@@ -196,7 +199,7 @@ local processing={
   [items.L]="Cook kelp in a furnace or smoker",
 }
 local raw={}
-for symbol in ("SDRFuzWOTak"):gmatch(".") do
+for symbol in ("SDRFuzWOTaky"):gmatch(".") do
   if items[symbol] then raw[items[symbol]]=true end
 end
 local function reason(id)
@@ -270,10 +273,33 @@ if not batches or batches<1 or batches>999 or batches%1~=0 then
   print("Use 1-999 whole batches.")
   return
 end
+-- Resolve one vanilla slab recipe for this order. Prefer stocked slabs
+-- when they cover the barrel order, even if the planks are another wood.
+local function chooseTimber(stock)
+  local best,ready
+  local most,available=-1,0
+  for species in ("oak spruce birch jungle acacia dark_oak mangrove cherry crimson warped bamboo"):gmatch("%S+") do
+    local base="minecraft:"..species
+    local planks=stock[base.."_planks"] or 0
+    local slabs=stock[base.."_slab"] or 0
+    if planks>most then best,most=base,planks end
+    if slabs>available then ready,available=base,slabs end
+  end
+  producers[items.Y]=nil
+  items.y=best.."_planks"
+  items.Y=best.."_slab"
+  recipes.slabs[2]=items.Y
+  producers[items.Y]="slabs"
+  if key=="barrel" and available>=2*batches then items.Y=ready.."_slab" end
+  return items.y
+end
 local cells,need=layout(r)
-print(batches*r[3].." x "..r[2])
+print(batches*r[3].." x "..(key=="slabs" and "wooden slabs" or r[2]))
 if not dock then
-  for id,count in pairs(need) do print("Need "..count*batches.." "..id) end
+  for id,count in pairs(need) do
+    if id==items.Y then id="wooden slabs (one type)" elseif id==items.y then id=items.W end
+    print("Need "..count*batches.." "..id)
+  end
 end
 if cmd=="plan" and not dock then return end
 if not t or (cmd=="make" and not t.craft) then
@@ -340,6 +366,7 @@ local function buildPlan(name,count,stock)
   for id,qty in pairs(stock) do
     if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
   end
+  if name=="barrel" or name=="slabs" then wood=chooseTimber(stock) end
   -- Keep produced charcoal separate from fuel already in storage. Plan
   -- ignition explicitly, never by recursively requesting its own fuel.
   local produced=0
@@ -492,6 +519,10 @@ local function check(count)
     end
     for _,v in pairs(peripheral.call("front","list")) do
       totals[v.name]=(totals[v.name] or 0)+v.count
+    end
+    if key=="barrel" or key=="slabs" then
+      local wood=chooseTimber(totals)
+      cells,need=layout(r,wood)
     end
   end
   local wood=need[items.W]
