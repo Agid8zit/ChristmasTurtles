@@ -1,4 +1,4 @@
-# Crafty 0.6.2 | Academy workshop
+# Crafty 0.6.3 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/7f793d1f60055d4b446ebb9b6b8e9b70d998aa40/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/34d6b7a1ae17b1974c1c150f9d17f58385edcb8e/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -63,14 +63,11 @@ Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, 
 
 For a vanilla Minecraft barrel, provide six matching vanilla planks and two ready-made wooden slabs of one type. Run `crafty dock plan barrel 1`. Check that the plan shows a barrel step without a slabs step, then run `crafty dock make barrel 1`. The standalone bench needs both components already prepared.
 
-**Shelf incident.** A multiplayer slab step returned cluttered:small_shelf. The installed Cluttered recipe takes three spruce slabs, while the vanilla slab recipe takes three planks. The cause is unconfirmed. Remove leftover items from the turtle before retrying. Crafty 0.6.2 pauses automatic spruce slab production. Spruce planks can still form the barrel sides and stocked spruce slabs can still be used. Ready-made slabs can differ from the planks.
-
-With nine oak planks, the dock can prepare six oak slabs and leave four spare after one barrel. Crafty can also use other vanilla planks for the slab step when spruce is the most abundant wood. Slabs are crafted one recipe at a time. Crafty checks the full grid before consuming materials and reports the actual slot 16 result on a mismatch. A mismatched craft can still consume one batch. The wired storage search still covers chests only.
+**Slabs and stairs must already be in storage.** After a multiplayer slab order produced a Cluttered shelf, these building parts are reserved for manual crafting. Crafty checks stock before moving anything and reports missing pieces. The barrel sides and slabs may be different wood types. For three barrels, supply 18 matching vanilla planks and six matching vanilla wooden slabs. Clear any unexpected items from the turtle before retrying.
 
 | Recipe | One batch uses | Produces |
 |---|---|---|
 | barrel | 6 planks and 2 wooden slabs | 1 vanilla barrel |
-| slabs | 3 matching vanilla planks | 6 wooden slabs |
 | sticks | 2 matching planks | 4 sticks |
 | panes | 6 plain glass blocks | 16 glass panes |
 | kelp | 1 dried kelp block | 9 dried kelp |
