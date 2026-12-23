@@ -1,4 +1,4 @@
-# Crafty 0.1 | Academy workshop
+# Crafty 0.2 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). This is a stationary, manually ordered job. It needs no modem, drive, GPS or movement fuel. The [Academy](ACADEMY.md) installation and dispatch system is still planned.
 
@@ -18,12 +18,48 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/6fb732a79533d34d6c395e596da755dde51512fd/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e3b4f1b7f861f925101a965a3800d21ec3f38442/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
 
-## First practical
+If upgrading from 0.1, run `mv crafty.lua crafty01.lua` first. Skip the label if already named.
+
+## Create starter workshop
+
+Gather 10 andesite, 10 iron nuggets, 8 matching planks, 2 stripped logs and 1 iron block. Bring water for the wheel. If starting from ingots, use `crafty make nuggets 2` and `crafty make ironblock` with 11 iron ingots. Keep the eight spare nuggets.
+
+Move finished components from below to the front as needed. Load one job at a time. Excess materials are fine.
+
+| Order | Load in front | Collect below |
+|---|---|---|
+| `crafty make alloy 5` | 10 andesite and 10 iron nuggets | 5 andesite alloy |
+| `crafty make shaft` | 2 alloy | 8 shafts |
+| `crafty make wheel` | 1 shaft and 8 matching planks | 1 water wheel |
+
+Place the two stripped logs, use one andesite alloy on each and mine both andesite casings. Reserve the last alloy for the depot. Run `crafty plan casing` for a reminder.
+
+| Order | Load in front | Collect below |
+|---|---|---|
+| `crafty make press` | 1 shaft, 1 andesite casing and 1 iron block | 1 mechanical press |
+| `crafty make depot` | 1 alloy and 1 andesite casing | 1 depot |
+
+Connect the water wheel to the press with the remaining shafts. Leave one empty block between the press and the depot below it. Place iron ingots on the depot to press sheets.
+
+## Create recipe names
+
+Use `crafty plan deployer` to see ingredients and `crafty make deployer` to assemble one. Standard Create item names such as `mechanical_press` also work. Each order performs the final crafting grid step. Supply processed components such as sheets and electron tubes separately.
+
+* Materials and power include `alloy`, `zincalloy`, `shaft`, `crank`, `wheel` and `largewheel`.
+* Transmission includes `cog`, `largecog`, `gearbox`, `vertical`, `belt`, `clutch` and `gearshift`.
+* Processing includes `press`, `depot`, `millstone`, `basin`, `whisk`, `mixer`, `propeller` and `fan`.
+* Automation includes `chute`, `funnel`, `pipe`, `pump`, `drill`, `saw`, `hand`, `deployer` and `wrench`.
+
+Use one type of planks per order. Crafty chooses the most plentiful item ending in `_planks`. If a modded plank fails validation, use ordinary vanilla planks.
+
+All 30 Create grid recipes checked against Create 6.0.10. The five starter orders passed simulated inventory tests. Multiplayer recipe changes and actual machinery still need an in-game test.
+
+## Networking practical
 
 Put 64 regular stone and 64 redstone dust in the front chest. Run `crafty make cable 2`. Check for 12 cable below, 56 stone and 62 dust in front, and an empty turtle. Next run `crafty make cable 15`. It should report a shortage of four stone without pulling anything.
 
