@@ -1,4 +1,4 @@
--- Crafty 0.6.3 | ChristmasTurtles
+-- Crafty 0.6.4 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -99,7 +99,7 @@ if dock then
 end
 local cc = "computercraft:"
 local items = {
-  Y="wooden slabs (one type)",
+  Y="wooden trapdoor", y="wood planks (one type)",
   S="minecraft:stone", R="minecraft:redstone", G="minecraft:glass_pane",
   M=cc.."wired_modem", P="create:precision_mechanism",
   B="create:brass_casing", I="create:iron_sheet",
@@ -116,7 +116,9 @@ local items = {
   V="minecraft:glass", T="minecraft:dried_kelp_block", O="minecraft:cobblestone"
 }
 local recipes = {
-  barrel = {"WYWW WWYW", "minecraft:barrel", 1},
+  -- Clutter No More: data/clutternomore/recipe_fixes/minecraft/barrel.json
+  barrel = {"WYWW WWWW", "minecraft:barrel", 1},
+  trapdoor = {"yyyyyy   ", items.Y, 2},
   sticks = {"W  W     ", "minecraft:stick", 4},
   panes = {"VVVVVV   ", "minecraft:glass_pane", 16},
   kelp = {"T        ", "minecraft:dried_kelp", 9, unpackFrom=items.T},
@@ -179,7 +181,7 @@ end
 local buffers = {16,15,14,13,12,8,4}
 -- Alternate building recipes must be selected by a player.
 local function stockOnly(id)
-  return id==items.Y or id:match("_slab$") or id:match("_stairs$")
+  return id:match("_slab$") or id:match("_stairs$")
 end
 -- One preferred recipe per output. Keep zinc an explicit alternative.
 local producers={}
@@ -281,19 +283,37 @@ if not batches or batches<1 or batches>999 or batches%1~=0 then
   print("Use 1-999 whole batches.")
   return
 end
--- Pick the plank and slab species independently from existing stock.
+-- The barrel may use a different wood from its trapdoor. Reserve the
+-- body planks before deciding which matching planks can make a pair.
 local function chooseTimber(stock)
-  local best,ready=items.W,"wooden slabs (one type)"
-  local most,available=0,0
+  local best,most=nil,-1
+  local woods={}
   for species in ("oak spruce birch jungle acacia dark_oak mangrove cherry crimson warped bamboo"):gmatch("%S+") do
     local base="minecraft:"..species
+    woods[#woods+1]=base
     local planks=stock[base.."_planks"] or 0
-    local slabs=stock[base.."_slab"] or 0
-    if planks>most then best,most=base.."_planks",planks end
-    if slabs>available then ready,available=base.."_slab",slabs end
+    if planks>most then best,most=base,planks end
   end
-  items.Y=ready
-  return best
+  local chosen=best
+  if key=="barrel" then
+    local shortage,stocked=math.huge,-1
+    for _,base in ipairs(woods) do
+      local existing=math.min(batches,stock[base.."_trapdoor"] or 0)
+      local required=6*math.ceil((batches-existing)/2)
+      local left=(stock[base.."_planks"] or 0)-(base==best and 7*batches or 0)
+      local missing=math.max(0,required-math.max(0,left))
+      if missing<shortage or (missing==shortage and
+        (existing>stocked or (existing==stocked and base==best))) then
+        chosen,shortage,stocked=base,missing,existing
+      end
+    end
+  end
+  producers[items.Y]=nil
+  items.Y=chosen.."_trapdoor"
+  items.y=chosen.."_planks"
+  recipes.trapdoor[2]=items.Y
+  producers[items.Y]="trapdoor"
+  return best.."_planks"
 end
 local cells,need=layout(r)
 print(batches*r[3].." x "..r[2])
@@ -367,7 +387,7 @@ local function buildPlan(name,count,stock)
   for id,qty in pairs(stock) do
     if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
   end
-  if name=="barrel" then wood=chooseTimber(stock) end
+  if name=="barrel" or name=="trapdoor" then wood=chooseTimber(stock) end
   -- Keep produced charcoal separate from fuel already in storage. Plan
   -- ignition explicitly, never by recursively requesting its own fuel.
   local produced=0
@@ -481,7 +501,7 @@ local function buildPlan(name,count,stock)
   for id,n in pairs(short) do
     line("Short "..n.." "..id)
     local hint=reason(id)
-    if id==wood then hint="Supply matching planks" end
+    if id==wood or id==items.y then hint="Supply matching planks" end
     if id=="plain logs" or id:match("_log$") then hint="Supply logs or coal or charcoal" end
     line("  "..hint)
     for _,path in ipairs(paths[id]) do line("  "..path) end
@@ -521,7 +541,7 @@ local function check(count)
     for _,v in pairs(peripheral.call("front","list")) do
       totals[v.name]=(totals[v.name] or 0)+v.count
     end
-    if key=="barrel" then
+    if key=="barrel" or key=="trapdoor" then
       local wood=chooseTimber(totals)
       cells,need=layout(r,wood)
     end
