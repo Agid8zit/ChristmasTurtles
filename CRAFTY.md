@@ -1,4 +1,4 @@
-# Crafty 0.3 | Academy workshop
+# Crafty 0.4 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/60e7cf4546658cc81e6bd9e7a1792b6a3e6ac800/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/e3df3ace6272f6c122226431679c81d1f91a56a1/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -37,7 +37,27 @@ The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:c
 
 To change the destination for one order, include the batch count and chest name, for example `crafty dock plan shaft 1 minecraft:chest_6` followed by `crafty dock make shaft 1 minecraft:chest_6`. Without a matching output chest the job stops. Keep the sorter idle during transfers. If stock changes, a recipe fails or the output fills, inspect the turtle and destination before retrying. Clear any remaining items manually.
 
-Dock transfers, shortages, split stacks, stock changes and blocked delivery passed simulated tests. Verify the first transfer in-game. For the examples below, replace `crafty make` with `crafty dock make` to use wired storage. Orders craft one recipe at a time.
+## Planning prerequisites
+
+~~~text
+crafty dock plan gearbox 1
+crafty dock plan deployer 1
+crafty gaps
+~~~
+
+The dock plans each order against a snapshot of connected chests. It reserves existing components first, then works out the missing batches, sharing spare outputs across steps. The requested final quantity is always newly crafted. Only the wired dock performs this planning.
+
+For one gearbox with no intermediate stock, supply an andesite casing, four matching planks, four andesite and one iron ingot. Crafty can turn the ingot into nine nuggets, make two alloys, make eight shafts, make four cogs and assemble the gearbox. Five nuggets and four shafts remain. Run `crafty dock make gearbox 1` to execute a fresh plan.
+
+* **Supply** means a basic material is missing. The plan totals shortages across branches and shows which steps need it.
+* **No pattern** means Crafty has no registered way to produce that item. Check the pack recipe or supply it directly. `crafty gaps` lists such inputs across the entire recipe book with the names of recipes that use them. It does not inspect chest stock.
+* **Processing instructions** identify known manual or machinery steps. Supply the finished item to continue. Crafty can now assemble an electron tube from polished rose quartz and an iron sheet.
+
+If prerequisites are missing at planning time, nothing moves. Leave room in the output chest for intermediate products and keep the sorter idle. Execution rechecks stock between batches. If interrupted, inspect the turtle and chest before ordering the outstanding quantity. Completed steps stay in storage.
+
+Iron is the default for alloy. Use `crafty dock make zincalloy` explicitly to spend zinc instead. Both nugget recipes can use ingots. For each new recipe, add a grid and output to the Lua recipe table and assign any new ingredient symbols in the items table. The planner indexes outputs automatically. Choose one preferred producer for alternate recipes.
+
+Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, shared iron shortages, blocked delivery and missing patterns. The recursive planner still needs in-game testing.
 
 ## Create starter workshop
 
@@ -62,7 +82,7 @@ Connect the water wheel to the press with the remaining shafts. Leave one empty 
 
 ## Create recipe names
 
-Use `crafty plan deployer` to see ingredients and `crafty make deployer` to assemble one. Standard Create item names such as `mechanical_press` also work. Each order performs the final crafting grid step. Supply processed components such as sheets and electron tubes separately.
+Use `crafty plan deployer` to see the final grid or `crafty dock plan deployer` for the full chain. Standard Create item names such as `mechanical_press` also work. New shortcuts include `tube` and `zincnuggets`.
 
 * Materials and power include `alloy`, `zincalloy`, `shaft`, `crank`, `wheel` and `largewheel`.
 * Transmission includes `cog`, `largecog`, `gearbox`, `vertical`, `belt`, `clutch` and `gearshift`.
@@ -71,7 +91,7 @@ Use `crafty plan deployer` to see ingredients and `crafty make deployer` to asse
 
 Use one type of planks per order. Crafty chooses the most plentiful item ending in `_planks`. If a modded plank fails validation, use ordinary vanilla planks.
 
-All 30 Create grid recipes checked against Create 6.0.10. The five starter orders passed simulated inventory tests. Multiplayer recipe changes and actual machinery still need an in-game test.
+Create grid recipes checked against Create 6.0.10. The five starter orders passed simulated inventory tests. Multiplayer recipe changes and actual machinery still need an in-game test.
 
 ## Networking practical
 
