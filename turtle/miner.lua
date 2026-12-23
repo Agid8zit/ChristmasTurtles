@@ -1,4 +1,4 @@
--- ChristmasTurtles miner 1.10. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.11. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
 local trail="/ct-trail"
@@ -161,7 +161,14 @@ local function cost() return s.a+s.i+(s.vein and #s.vein.stack or 0) end
 local function status()
   if not s then print("No job") return end
   if s.room then
-    print(s.mode,s.room.full and "layer Y" or "room Y",dockY-s.target,"height",s.h)
+    local r=s.room
+    print(s.mode,r.probe and "probe Y" or r.legs and "spokes Y" or r.full and "layer Y" or "room Y",dockY-s.target,"height",s.h)
+    if r.legs then
+      for i,leg in ipairs(r.legs) do
+        print(leg.name,leg.reached.."/"..r.range,leg.limit and "limit X Z "..leg.limit or leg.complete and "done" or i==r.leg and "current" or "")
+      end
+      if r.last then print("Last confirmed X Y Z",r.last) end
+    end
     print("Columns",s.room.cleared,"/",s.room.total,"Moves",s.steps)
   else
     print(s.mode,s.kind,s.w.."x"..s.h.."x"..s.len)
@@ -183,7 +190,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.10") return end
+if cmd=="version" then print("Miner 1.11") return end
 local function signalDock()
   local flag="/ct-sort-signal"
   if cmd=="signal" then
@@ -560,13 +567,29 @@ if cmd=="reset" and p1=="dock" then
   if read()~="RESET" then return end
   s={seq=s.seq,mode="cancelled",kind="reset",w=0,h=0,len=0,x=0,y=0,z=0,
      face=0,steps=0,d=0,a=0,i=0,goal=0,routeDepth=s.routeDepth,routeDock=s.routeDock,
-     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other,rooms=s.rooms}
+     target=s.target,cuts=s.cuts,chunk=s.chunk,ore=s.ore,auto=s.auto,left=s.left,other=s.other,rooms=s.rooms,rays=s.rays}
   save()
   print("Job cleared. Start again from dock.")
   return
 end
 local layer=cmd=="layer"
-if layer then cmd="room" end
+local probe=cmd=="probe"
+local spokes=cmd=="spokes" or probe
+if cmd=="range" then
+  local sim=number(p1,32)
+  local roam=tonumber(p2 or "0")
+  assert(roam and roam>=0 and roam%1==0 and not p3,"miner range <simulation> [roam chunks]")
+  local radius=sim-roam-1
+  print("Assumed server simulation",sim)
+  print("Roam",roam,"plus 1 chunk margin")
+  if radius<1 then print("No spare chunks. Stay near dock.") return end
+  print("Suggested radius",radius)
+  print("Blocks past dock chunk",radius*16-1)
+  print("miner probe <Y> "..radius.." plan")
+  print("Estimate only. Server controls loading.")
+  return
+end
+if layer or spokes then cmd="room" end
 if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume=true,home=true,cancel=true})[cmd] then
   print("miner chunk X Y Z facing | chunk plan N")
   print("miner ore on|off|status|limit N")
@@ -574,6 +597,9 @@ if not ({room=true,stairs=true,raise=true,tunnel=true,mine=true,test=true,resume
   print("miner watch [Y] | display [Y]")
   print("miner room <Y> <height> [plan]")
   print("miner layer <Y> <height> [plan] 16x16")
+  print("miner range <simulation> [roam chunks]")
+  print("miner probe <Y> <radius> [plan]")
+  print("miner spokes <Y> <radius> [height] [plan]")
   print("miner stairs <steps>")
   print("miner branch left|right | stairs match")
   print("miner raise [steps] - raise old ceilings")
@@ -637,9 +663,9 @@ end
 local function markCell(mask,id,ch)
   return mask:sub(1,id-1)..ch..mask:sub(id+1)
 end
-local function roomPlan(d,h,full)
+local function safeColumns(d,h,full)
   local c=s.chunk
-  local free,seen,mask={},{},string.rep(".",256)
+  local free={}
   local margin=full and 0 or 1
   for v=margin,15-margin do for u=margin,15-margin do free[v*16+u+1]=true end end
   local function protect(x,z)
@@ -662,6 +688,12 @@ local function roomPlan(d,h,full)
     protect(0,-1)
   end
   local start=assert(cell(c,path[d].x,path[d].z))
+  return free,start
+end
+local function roomPlan(d,h,full)
+  local c=s.chunk
+  local free,start=safeColumns(d,h,full)
+  local seen,mask={},string.rep(".",256)
   local at,across,moves,count=start,R,"",0
   seen[start]=true
   local function visited(id) return seen[id] end
@@ -694,9 +726,88 @@ local function roomPlan(d,h,full)
   else print("14x14 inside walls, stairs reserved") end
   return {full=full,start=start,moves=moves,mask=mask,done=string.rep(".",256),home="",total=count,cleared=0}
 end
+local function spokePlan(d,h,radius)
+  local c=s.chunk
+  local free,start=safeColumns(d,h,true)
+  local mask=string.rep(".",256)
+  local r={legs={},leg=1,probe=probe,start=start,range=radius*16-1,
+    done=mask,home="",cleared=0,total=0}
+  local fuel=0
+  print(probe and "Probe 1x1" or "Spokes 1x"..h,"Y",dockY-d,"radius",radius)
+  for cardinal=0,3 do
+    local dir=(cardinal-compass[c.face])%4
+    local approach
+    -- Aim through the dock's X or Z, falling back to a nearby exit
+    -- when a protected staircase crosses the intended portal.
+    local center=cardinal%2==0 and c.x%16 or c.z%16
+    for i=0,30 do
+      local offset=center+(i%2==0 and i/2 or -(i+1)/2)
+      if offset>=1 and offset<=14 then
+        local goal=({offset+1,16*offset+16,241+offset,16*offset+1})[cardinal+1]
+        -- The old straight descent can extend beyond the west/equivalent
+        -- edge. Avoid its entire axis if the cut overlaps that descent.
+        local legacy=dir==F and offset==center and d-h<=c.old and c.old>0
+        if free[goal] and not legacy then
+          approach=walk(c,start,function(n) return free[n] end,
+            function(n) return n==goal end,{dir,(dir+1)%4,(dir+3)%4,opposite[dir]})
+          if approach then break end
+        end
+      end
+    end
+    assert(approach,"No safe exit "..names[cardinal]..". Try other branch or Y")
+    local x,z=path[d].x,path[d].z
+    for i=1,#approach do
+      local move=tonumber(approach:sub(i,i))
+      x,z=x+dx[move],z+dz[move]
+      local id=assert(cell(c,x,z))
+      if mask:sub(id,id)~="+" then
+        mask=markCell(mask,id,"+")
+        r.total=r.total+1
+      end
+    end
+    local leg={name=names[cardinal],x=x,z=z,dir=dir,entry=#approach,
+      moves=approach..string.rep(tostring(dir),r.range),reached=0}
+    r.legs[#r.legs+1]=leg
+    r.total=r.total+r.range
+    local a,b=world(c,x+r.range*dx[dir],z+r.range*dz[dir])
+    print(leg.name,"end X Z",a,b,"length",#leg.moves)
+    fuel=fuel+2*h*#leg.moves
+  end
+  r.mask,r.moves=mask,r.legs[1].moves
+  print("Fuel before resupply trips",fuel+4*d*(probe and 4 or 1))
+  print(probe and "Dock after each direction" or "Between legs: stair landing")
+  print("Range estimate only. Keep loaded.")
+  return r
+end
+local function onRay(leg,x,z,len)
+  local dir=leg.dir
+  local n=(x-leg.x)*dx[dir]+(z-leg.z)*dz[dir]
+  return n>=1 and n<=len and x==leg.x+n*dx[dir] and z==leg.z+n*dz[dir]
+end
 local function finishColumn()
   local r=s.room
-  local id=assert(cell(s.chunk,s.x,s.z))
+  local id=cell(s.chunk,s.x,s.z)
+  if r.legs then
+    local leg=r.legs[r.leg]
+    r.home=leg.moves:sub(1,s.d)
+    if s.d>leg.entry then
+      assert(not id and onRay(leg,s.x,s.z,r.range),"Spoke path mismatch")
+      leg.reached=s.d-leg.entry
+      r.cleared=r.cleared+1
+      s.rays=s.rays or {}
+      local key=table.concat({s.target,s.h,leg.dir,leg.x,leg.z},":")
+      local old=s.rays[key]
+      if not old or old.len<leg.reached then
+        s.rays[key]={x=leg.x,z=leg.z,dir=leg.dir,len=leg.reached,d=s.target,h=s.h}
+      end
+      if leg.reached%16==1 or leg.reached==r.range then
+        local a,b=world(s.chunk,s.x,s.z)
+        print(leg.name,"chunk",math.floor(a/16),math.floor(b/16),"X Z",a,b)
+      end
+      return
+    end
+  end
+  assert(id,"Outside dock chunk")
   if id~=r.start and r.done:sub(id,id)~="+" then
     assert(r.mask:sub(id,id)=="+","Room path mismatch")
     r.cleared=r.cleared+1
@@ -706,6 +817,7 @@ local function finishColumn()
     local mask=s.rooms[key] or string.rep(".",256)
     s.rooms[key]=markCell(mask,id,string.char(math.max(mask:byte(id),64+s.h)))
   end
+  if r.legs then return end
   r.home=assert(walk(s.chunk,r.start,
     function(n) return r.done:sub(n,n)=="+" end,
     function(n) return n==id end,{F,R,B,L}))
@@ -714,12 +826,24 @@ local room
 if cmd=="room" then
   routeState()
   assert(s.chunk,"Requires chunk stairs")
+  local radius
+  if spokes then
+    radius=number(p2,32)
+    if probe then
+      assert((not p3 or p3=="plan") and not p4,"miner probe <Y> <chunk radius> [plan]")
+      p2=1
+    else
+      assert(not p5 and (not p4 or p4=="plan") and not (p3=="plan" and p4),
+        "miner spokes <Y> <chunk radius> [height] [plan]")
+      p2,p3,p4=(p3 and p3~="plan" and p3 or 2),p3=="plan" and p3 or p4,nil
+    end
+  end
   assert((not p3 or p3=="plan") and not p4,"miner room|layer <Y> <height> [plan]")
   selected=dockY-level(p1)
   local height=number(p2,16)
   assert(selected>=height,"Keep the room below dock Y")
   assert(selected<=s.routeDepth,"Build stairs to depth "..selected.." first")
-  room=roomPlan(selected,height,layer)
+  room=spokes and spokePlan(selected,height,radius) or roomPlan(selected,height,layer)
   if p3=="plan" then return end
   p1,p2,p3=1,height,#room.moves
 end
@@ -757,7 +881,7 @@ if cmd=="room" or cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" 
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
      target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
-     left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,
+     left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,rays=s and s.rays,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
   save()
@@ -815,6 +939,11 @@ local function inside(x,y,z)
   if stairCell(x,y,z,depth,2) then return true end
   if s.room then
     local id=cell(s.chunk,x,z)
+    if not id and s.room.legs and y>=-depth and y<s.h-depth then
+      for _,leg in ipairs(s.room.legs) do
+        if onRay(leg,x,z,s.room.range) then return true end
+      end
+    end
     return id and s.room.mask:sub(id,id)=="+" and y>=-depth and y<s.h-depth
   end
   local r,f=along(x,z,depth)
@@ -829,6 +958,10 @@ local function act(action,x,y,z,face,a,i,branch)
   local ok,err=t[action]()
   if ok then
     s.x,s.y,s.z,s.face=x,y,z,face
+    if s.room and s.room.legs then
+      local wx,wz=world(s.chunk,x,z)
+      s.room.last=wx.." "..(dockY+y).." "..wz
+    end
     if branch then
       local stack=s.vein.stack
       if branch==-1 then table.remove(stack) else stack[#stack+1]=branch end
@@ -994,6 +1127,9 @@ local function passage(x,y,z)
         if dy>=0 and dy<mask:byte(id)-64 then return true end
       end
     end
+  end
+  for _,ray in pairs(s.rays or {}) do
+    if y>=-ray.d and y<ray.h-ray.d and onRay(ray,x,z,ray.len) then return true end
   end
   for _,cut in pairs(s.cuts or {}) do
     local r,f=along(x,z,cut.depth,cut.left and companion or original)
@@ -1319,6 +1455,27 @@ end
 local function must(ok,err)
   if not ok then status(); stop(err..". Fix obstruction/supplies, then miner resume") end
 end
+local function nextLeg(atSurface)
+  local r=s.room
+  if not r or not r.legs or (s.reason~="Complete" and s.reason~="Range limit") then return false end
+  local leg=r.legs[r.leg]
+  if not atSurface and (r.probe or r.leg==#r.legs) then return false end
+  assert((leg.limit and r.probe) or (s.d==s.len and leg.reached==r.range),"Incomplete spoke")
+  leg.complete=true
+  print(leg.name,"returned",atSurface and "to dock" or "to landing")
+  if r.leg==#r.legs then return false end
+  r.leg=r.leg+1
+  leg=r.legs[r.leg]
+  r.moves,r.home=leg.moves,""
+  s.len,s.d,s.goal,s.i=#r.moves,0,0,0
+  s.reason,s.lastTrip,s.trips=nil,nil,0
+  s.mode=atSurface and "start" or "mine"
+  plan()
+  save()
+  print("Next direction",leg.name)
+  if atSurface then sleep(4) end
+  return true
+end
 if s.recess then closeRecess() end
 relocate()
 if s.vein then
@@ -1383,10 +1540,19 @@ while true do
     elseif not space() then recall("unload")
     else
       ok,why=step(slice(s.i+1),s.a,s.i+1,false)
+      if not ok and s.room and s.room.probe and why=="Cannot leave loaded world" then
+        local leg=s.room.legs[s.room.leg]
+        local wx,wz=world(s.chunk,s.x,s.z)
+        leg.limit=wx.." "..wz
+        print(leg.name,"last reachable X Z",leg.limit)
+        why="Range limit"
+      end
       if not ok then recall(why) end
     end
   elseif s.mode=="return" then
     if s.i>0 then must(step(opposite[slice(s.i)],s.a,s.i-1,true))
+    elseif s.a==2*depth and nextLeg(false) then
+      -- Excavation turns at the landing. Probes continue up to the dock.
     elseif s.a>0 then must(step(opposite[lane(s.a)],s.a-1,0,true))
     else s.mode="unload"; save() end
   elseif s.mode=="unload" then
@@ -1402,10 +1568,14 @@ while true do
     end
     unload()
     pcall(atDock)
-    if s.d==s.len and not s.nextTunnel and s.reason=="Complete" then
+    if nextLeg(true) then
+      -- Begin the next probe with a fresh inventory manifest.
+    elseif (s.d==s.len and not s.nextTunnel and s.reason=="Complete")
+        or (s.room and s.room.probe and s.reason=="Range limit") then
       s.mode="done"; save(); status(); return
+    else
+      s.mode="park"; save()
+      if s.reason~="unload" then status(); print("At dock. Use miner resume"); return end
     end
-    s.mode="park"; save()
-    if s.reason~="unload" then status(); print("At dock. Use miner resume"); return end
   else stop("Invalid job state") end
 end
