@@ -1,8 +1,18 @@
--- Crafty 0.4.1 | ChristmasTurtles
+-- Crafty 0.5 | ChristmasTurtles
 local cmd,key,n,amount,destination = ...
 local t = turtle
-local dock=cmd=="dock"
-local modem,me,boxes
+local heated=cmd=="furnace"
+local dock=cmd=="dock" or heated
+local furnace,modem,me,boxes
+local function furnaceStatus(name)
+  local size=modem.callRemote(name,"size")
+  print(name.." slots: "..size)
+  local contents=modem.callRemote(name,"list")
+  for i=1,size do
+    local v=contents[i]
+    print(i,v and (v.count.." "..v.name) or "empty")
+  end
+end
 local output=destination or "sophisticatedstorage:chest_0"
 if dock then
   cmd,key,n=key,n,amount
@@ -13,8 +23,10 @@ if dock then
   me=modem.getNameLocal()
   if not me then print("Enable sharing on back modem.") return end
   boxes={}
+  local machines={}
   local found=false
   for _,name in ipairs(modem.getNamesRemote()) do
+    if name:match("^minecraft:furnace_%d+$") then machines[#machines+1]=name end
     if name:match("^minecraft:chest_%d+$") or
        name:match("^sophisticatedstorage:chest_%d+$") then
       boxes[#boxes+1]=name
@@ -23,11 +35,27 @@ if dock then
   end
   table.sort(boxes)
   print("Back "..me.." / "..#boxes.." chests")
-  if not cmd or cmd=="scan" then
-    for _,name in ipairs(boxes) do print(name) end
+  if not cmd or cmd=="scan" or cmd=="furnace" then
+    if not heated and cmd~="furnace" then
+      for _,name in ipairs(boxes) do print(name) end
+    end
+    for _,name in ipairs(machines) do
+      local ok,err=pcall(furnaceStatus,name)
+      if not ok then print(name,tostring(err)) end
+    end
+    if #machines==0 then print("No wired minecraft:furnace found.") end
+    if cmd=="furnace" then return end
   end
   print((found and "Output " or "Missing ")..output)
   if not found or not cmd or cmd=="scan" then return end
+  if heated then
+    if #machines~=1 then print("Need one furnace. Try crafty furnace scan") return end
+    furnace=machines[1]
+    if modem.callRemote(furnace,"size")~=3 then
+      print("Need a 3-slot furnace view.") return
+    end
+    print("Using "..furnace)
+  end
 end
 local cc = "computercraft:"
 local items = {
@@ -94,11 +122,22 @@ local recipes = {
   wrench = {"gg gC  s ", "create:wrench", 1}
 }
 local grid = {1,2,3,5,6,7,9,10,11}
+local smelts={}
+if heated then
+  items.a="minecraft:sand"
+  items.k="minecraft:kelp"
+  recipes.glass={"a        ",items.V,1,smelt=true}
+  recipes.stone={"O        ",items.S,1,smelt=true}
+  recipes.drykelp={"k        ",items.L,1,smelt=true}
+  for name,recipe in pairs(recipes) do
+    if recipe.smelt then smelts[recipe[2]]=name end
+  end
+end
 local buffers = {16,15,14,13,12,8,4}
 -- One preferred recipe per output. Keep zinc an explicit alternative.
 local producers={}
 for name,entry in pairs(recipes) do
-  if name~="zincalloy" then
+  if name~="zincalloy" and not entry.smelt then
     assert(not producers[entry[2]],"Choose a preferred recipe for "..entry[2])
     producers[entry[2]]=name
   end
@@ -116,7 +155,9 @@ local processing={
   [items.L]="Cook kelp in a furnace or smoker",
 }
 local raw={}
-for symbol in ("SDRFuzWOT"):gmatch(".") do raw[items[symbol]]=true end
+for symbol in ("SDRFuzWOTak"):gmatch(".") do
+  if items[symbol] then raw[items[symbol]]=true end
+end
 local function reason(id)
   if processing[id] then return processing[id] end
   if raw[id] then return "Supply" end
@@ -180,6 +221,7 @@ if not r or (cmd~="make" and cmd~="plan") then
   print("crafty plan <recipe> [batches]")
   print("crafty make <recipe> [batches]")
   print("crafty dock scan | plan | make")
+  print("crafty furnace scan | plan | make")
   return
 end
 local batches = tonumber(n or "1")
@@ -246,6 +288,7 @@ end
 
 -- Simulate the whole order against a private stock ledger. Only the root
 -- is a production order. Its prerequisites may be satisfied from stock.
+local fuels={"minecraft:coal","minecraft:charcoal"}
 local function buildPlan(name,count,stock)
   local steps,short,paths,used,extra,active={},{},{},{},{},{}
   local wood
@@ -281,6 +324,12 @@ local function buildPlan(name,count,stock)
             missing=missing-runs*per
           end
         end
+        if missing>0 and smelts[id] then
+          local process=smelts[id]
+          if active[process] then error("Smelting loop at "..path,0) end
+          expand(process,missing,path.." -> "..process)
+          missing=0
+        end
         if missing>0 then
           short[id]=(short[id] or 0)+missing
           paths[id]=paths[id] or {}
@@ -289,7 +338,27 @@ local function buildPlan(name,count,stock)
       end
     end
     active[job]=nil
-    steps[#steps+1]={name=job,count=n,wood=wood}
+    local step={name=job,count=n,wood=wood}
+    if entry.smelt then
+      local required=math.ceil(n/8)
+      step.fuel={}
+      for _,id in ipairs(fuels) do
+        local qty=math.min(required,stock[id] or 0)
+        if qty>0 then
+          stock[id]=stock[id]-qty
+          used[id]=(used[id] or 0)+qty
+          for i=1,qty do table.insert(step.fuel,id) end
+          required=required-qty
+        end
+      end
+      if required>0 then
+        local id="coal or charcoal"
+        short[id]=(short[id] or 0)+required
+        paths[id]=paths[id] or {}
+        table.insert(paths[id],path.." needs "..required)
+      end
+    end
+    steps[#steps+1]=step
   end
   expand(name,count,name)
   local lines={}
@@ -301,13 +370,21 @@ local function buildPlan(name,count,stock)
   for id,n in pairs(extra) do if n>0 then line("Spare "..n.." "..id) end end
   for id,n in pairs(short) do
     line("Short "..n.." "..id)
-    line("  "..(id==wood and "Supply matching planks" or reason(id)))
+    line("  "..(id==wood and "Supply matching planks" or id=="coal or charcoal" and "Fuel" or reason(id)))
     for _,path in ipairs(paths[id]) do line("  "..path) end
   end
   local report=table.concat(lines,"\n")
   if cmd=="plan" and textutils and textutils.pagedPrint then textutils.pagedPrint(report)
   else print(report) end
   if next(short) then print("Blocked. Nothing moved.") return end
+  for _,step in ipairs(steps) do
+    if step.fuel then
+      if next(modem.callRemote(furnace,"list")) then
+        print("Furnace occupied. Nothing moved.") return
+      end
+      break
+    end
+  end
   return steps
 end
 
@@ -428,9 +505,63 @@ local function craft(count,recipe,layout)
   return true
 end
 
+local function smelt(step,recipe)
+  local input=items[recipe[1]:sub(1,1)]
+  local function status() return modem.callRemote(furnace,"list") end
+  local function insert(id,n,slot)
+    for _,src in ipairs(sources[id]) do
+      local qty=math.min(n,src.left)
+      local v=modem.callRemote(src.box,"getItemDetail",src.slot)
+      assert(v and v.name==id and v.count>=qty,"Source changed. Check furnace.")
+      local moved=modem.callRemote(src.box,"pushItems",furnace,src.slot,qty,slot)
+      assert(moved==qty,"Furnace rejected slot "..slot..". Inspect furnace.")
+      n=n-qty
+      if n==0 then return end
+    end
+    error("Incomplete transfer. Inspect furnace.",0)
+  end
+  local function collect(slot,n)
+    local moved=modem.callRemote(furnace,"pushItems",output,slot,n)
+    assert(moved==n,"Transfer blocked. Inspect furnace and output.")
+  end
+  local done=0
+  for _,fuel in ipairs(step.fuel) do
+    local qty=math.min(8,step.count-done)
+    local stock=scan({[input]=true,[fuel]=true})
+    assert((stock[input] or 0)>=qty and stock[fuel],"Furnace supplies changed.")
+    assert(not next(status()),"Furnace occupied.")
+    print("Smelting "..qty.." "..recipe[2])
+    insert(input,qty,1)
+    local v=status()[1]
+    assert(v and v.name==input and v.count==qty,"Inspect furnace input.")
+    insert(fuel,1,2)
+    local last,stalled=0,0
+    while true do
+      sleep(1)
+      local slots=status()
+      local a,b,c=slots[1],slots[2],slots[3]
+      local produced=c and c.count or 0
+      assert((not a or a.name==input) and (not b or b.name==fuel and b.count==1)
+        and (not c or c.name==recipe[2]) and (a and a.count or 0)+produced==qty,
+        "Furnace contents changed. Inspect furnace.")
+      if produced==qty then
+        collect(3,qty)
+        if b then collect(2,1) end
+        break
+      end
+      stalled=produced>last and 0 or stalled+1
+      last=produced
+      assert(stalled<45,"Furnace stalled. Check fuel and slots.")
+    end
+    done=done+qty
+    print(step.name.." delivered "..done.."/"..step.count)
+  end
+end
+
 local function run()
   local steps={{name=key,count=batches}}
   if dock then
+    if cmd=="make" and not empty() then print("Empty turtle first.") return end
     steps=buildPlan(key,batches,scan())
     if not steps then return end
     if cmd=="plan" then print("Stock ready. Nothing moved.") return end
@@ -438,16 +569,20 @@ local function run()
   -- Recheck every step, but never expand the order again during execution.
   for _,step in ipairs(steps) do
     local recipe=recipes[step.name]
-    cells,need=layout(recipe,step.wood)
-    local done=0
-    while done<step.count do
-      local count=math.min(step.count-done,math.floor(64/recipe[3]))
-      if not check(step.count-done) or not craft(count,recipe,cells) then
-        print("Stopped at "..step.name..". Check stock before retry.")
-        return
+    if recipe.smelt then
+      smelt(step,recipe)
+    else
+      cells,need=layout(recipe,step.wood)
+      local done=0
+      while done<step.count do
+        local count=math.min(step.count-done,math.floor(64/recipe[3]))
+        if not check(step.count-done) or not craft(count,recipe,cells) then
+          print("Stopped at "..step.name..". Check stock before retry.")
+          return
+        end
+        done=done+count
+        print(step.name.." delivered "..done*recipe[3].."/"..step.count*recipe[3])
       end
-      done=done+count
-      print(step.name.." delivered "..done*recipe[3].."/"..step.count*recipe[3])
     end
   end
 end
