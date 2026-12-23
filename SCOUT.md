@@ -1,4 +1,18 @@
-# Scout 0.2 creative test
+# Scout 0.2.1 — forward dock field notes
+
+## Checkpoint — 23 December 2026
+
+**Confirmed in creative.** The scout built the connection, sent dirt home and deployed a worker delivered as an item. The run needed several manual resumes. A clean unattended run and a multiplayer trial are pending.
+
+Use [scout.lua](turtle/scout.lua) on both machines and [rig.lua](turtle/rig.lua) on the scout. See the [Rig field guide](RIG.md) for the switch and [Academy plan](ACADEMY.md) for commissioning.
+
+* 0.1 assumed air underneath and exact item counts. It had no movement checkpoint.
+* 0.2 added excavation, cable reuse, stack support, a separate worker slot and recovery.
+* 0.2.1 permits coal ore and deepslate coal ore. These had stopped the test after cable five.
+
+**Next test.** Run the eight-block route without intervention, recording the step and last error for each pause. Check worker ID and power, then send a stack of stone home. Test a 16-block run across a loaded chunk boundary before adding GPS or more workers.
+
+## Creative test setup
 
 Use a separate flat test line. Both machines run the same `scout.lua`. Keep the tested `rig.lua` with `on auto` on the mining scout. Keep all blocks loaded. Avoid unrelated inventories, other computers running this test, wireless Rednet traffic, redstone power and entities in the work area.
 
@@ -21,11 +35,11 @@ Enable sharing on this base modem manually. Put a stack of one or more blank nor
 | 7 | Vanilla chest | 1 |
 | 8 | Dirt | 1 |
 
-Stacks are fine. Only one dirt marker is sent. Leave slots 9?15 for excavation drops and slot 16 free for the incoming worker. Update both scout and rig on the turtle for stack support.
+Stacks are fine. Only one dirt marker is sent. Leave slots 9-15 for excavation drops and slot 16 free for the incoming worker. Update both scout and rig on the turtle for stack support.
 
 Equip a diamond pickaxe and supply at least 42 movement fuel. Run `scout build 8`. For distance N from 2 to 65, bring N minus 1 cables or more and N plus 34 fuel. The scout reuses plain cable, so a partly built line can use fewer. It pauses for supplies if needed.
 
-The modem can sit flush with level terrain. Keep a solid floor below the cable layer to support the rig torch. For an 8-block test the scout works up to 11 blocks ahead, two blocks left and one right. It digs ordinary stone, dirt, grass, gravel and similar terrain ahead, beneath the line and in the rig footprint. It cannot distinguish player builds made of those materials. It stops for fluids, ores, machines and unrecognized blocks. It does not follow slopes or load chunks.
+The modem can sit flush with level terrain. Keep a solid floor below the cable layer to support the rig torch. For an 8-block test the scout works up to 11 blocks ahead, two blocks left and one right. It digs ordinary stone, dirt, grass, gravel and similar terrain ahead, beneath the line and in the rig footprint. It cannot distinguish player builds made of those materials. It stops for fluids, most ores, machines and unrecognized blocks. It does not follow slopes or load chunks.
 
 ## Expected result
 
