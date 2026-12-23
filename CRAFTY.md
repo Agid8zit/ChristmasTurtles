@@ -1,4 +1,4 @@
-# Crafty 0.6 | Academy workshop
+# Crafty 0.6.1 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -18,7 +18,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/bf2b95e304d25f4c85f0b34aff5c6fa06e70477c/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/8e0152a8b4813e480ecfb5c80c780dccacc9cf7b/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
@@ -61,8 +61,14 @@ Simulated tests covered mixed stocks, multi-step gearbox and deployer assembly, 
 
 ## Workshop supplies
 
+For a vanilla Minecraft barrel, run `crafty dock plan barrel 1` and then `crafty dock make barrel 1`. The dock uses six planks and two wooden slabs. When starting with only planks, provide nine matching vanilla planks. Crafty makes six slabs and leaves four spare. Three barrels take 21 matching planks with no slabs left over. The standalone bench needs both components already prepared.
+
+Crafty selects the most plentiful vanilla plank type. If enough wooden slabs of a single vanilla type are already stocked, they can differ from the planks. Otherwise Crafty prepares slabs of the chosen plank type. This recipe produces minecraft:barrel. The wired storage search still covers chests only.
+
 | Recipe | One batch uses | Produces |
 |---|---|---|
+| barrel | 6 planks and 2 wooden slabs | 1 vanilla barrel |
+| slabs | 3 matching vanilla planks | 6 wooden slabs |
 | sticks | 2 matching planks | 4 sticks |
 | panes | 6 plain glass blocks | 16 glass panes |
 | kelp | 1 dried kelp block | 9 dried kelp |
