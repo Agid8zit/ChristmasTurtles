@@ -1,8 +1,20 @@
-# Scout 0.4 — forward dock field notes
+# Scout 0.5 — forward dock field notes
+
+## Single FOB kit chest at headquarters
+
+Use `minecraft:chest_15` for the vertical route. Keep it out of all sorter routes. Crafty 0.11.1 skips this chest when collecting ingredients. A single stack per item or a particular slot order is unnecessary.
+
+* Install scout.lua on the controller and on the mining Scout. Keep rig.lua on Scout. The initial surface arrangement and left path are described below.
+* Put one fueled attendant turtle item, one empty deployer, at least two charged kinetic batteries, a redstone torch, a full wired modem block, a vanilla chest, networking cable, cover blocks and charcoal in chest_15. Check the attendant's startup program before deployment. All batteries in this chest should be ready to use. The inventory check cannot measure charge.
+* Run `scout base 15` on the controller. Keep it running and avoid adding other chests to the wired network until the link is verified. Restart the listener between builds.
+* Empty the Scout's inventory. Equip the diamond pickaxe. Run `scout kit -10 77 left` on Scout to preview the route and inspect chest_15 without transfers. This example needs 87 cables and 86 cover blocks, including at least one regular cobblestone for the rig. Use cobblestone or cobbled deepslate for the remaining 85. With a right-side launch modem, the left route needs 141 fuel. The program budgets 80 movement fuel per charcoal and verifies the fuel after refueling.
+* `scout shaft -10 77 left` starts the mission. Scout fetches its supplies, leaving the attendant at base until the forward modem and new empty chest are verified. It sends the recovered rig, both batteries, unused cable and remaining cobble back to chest_15, then pulls the attendant into slot 16 over the link, places it above the modem and checks its power and ID. No dirt marker is needed. This mode leaves the new chest for future use. It does not run the legacy cargo hauler, install attendant software, or break and ship Scout home.
+
+If transfers are interrupted before departure, check Scout's inventory and restore the kit before retrying. If the return chest is full, free space and use `scout finish` from the verified rig gap. A sealed shaft may require side access during recovery. Test at a shallow site first. The kit flow has passed simulated tests only.
 
 ## Vertical FOB with a relay below the starting turtle
 
-Use the named base mode below. The advanced mining turtle runs scout.lua with rig.lua installed. Finish its miner jobs first. This is a one-way deployment. Scout stays at the FOB. It uses its own checkpoints and does not update the original miner dock or map.
+Use the kit mode above or the older two-chest mode below. The advanced mining turtle runs scout.lua with rig.lua installed. Finish its miner jobs first. This is a one-way deployment. Scout stays at the FOB. It uses its own checkpoints and does not update the original miner dock or map.
 
 Place the turtle beside an active full wired modem at the same height. With the modem on its right, leave the first block straight ahead clear. The left route moves forward, turns right, digs through one ordinary wall block if necessary, moves into that space and turns right again to face the modem. It verifies the full modem before descending. Nothing is dug directly below the starting position. The shaft is under the wall, with a parallel cable column under the launch modem. Check both columns for existing wiring, machines and intersecting stairs. The cable column can reuse an existing plain cable. At the bottom the rig needs a solid torch floor and a clearable area extending three blocks away from the cable, two left and one right when looking away from the cable.
 
@@ -14,7 +26,7 @@ scout status
 
 Plan only reads inventory and detects the modem. Check the printed side and coordinates before starting. The first number is the forward modem Y. The second is the turtle block Y at launch (default 77). No GPS or terrain survey is performed. The worker stands one block higher. Left and right are relative to looking toward the launch modem. The default here starts directly under Scout and is unsuitable above a relay. Right, past and pastRight require open surface paths. Commands are case sensitive.
 
-For the example depth of 87 bring 141 or more movement fuel. Use slots 1-8 from the table below with slot 2 empty, 64 cobble in 3 and 64 cables in 5. Put at least 23 more cables in 9 and 22 more cobblestone or cobbled deepslate in 10. Clear 11-16. Extra stack quantities are fine. In general allow one cable per level plus depth minus two caps and one cobblestone for Rig. Keep at least one inventory slot free for excavation. The controller supplies the batteries through the named chest.
+For manual loading in the older two-chest mode at depth 87 bring 141 or more movement fuel. Use slots 1-8 from the table below with slot 2 empty, 64 cobble in 3 and 64 cables in 5. Put at least 23 more cables in 9 and 22 more cobblestone or cobbled deepslate in 10. Clear 11-16. Extra stack quantities are fine. In general allow one cable per level plus depth minus two caps and one cobblestone for Rig. Keep at least one inventory slot free for excavation. The controller supplies the batteries through the named chest.
 
 Scout closes each vacated shaft cell starting at floor level. The bottom two spaces are reserved for the modem and worker. It verifies the cover, cable and forward link. Use a shallow test at a separate clear site before a long mission. Protected terrain, liquids and full cargo can stop the turtle below a sealed floor. Provide independent access from the side for recovery. Fix the obstruction and use `scout resume`. Use the recovery procedure below for uncertain motion. Never move Scout manually while resuming. A completed shaft ends in the same worker delivery test as the level route.
 
