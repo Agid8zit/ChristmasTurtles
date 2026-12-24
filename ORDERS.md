@@ -1,4 +1,4 @@
-# Central orders | Workshop 1.5
+# Central orders | Workshop 1.6
 
 Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting #5 maintains a queue, picks a docked turtle and coordinates with Storage #4. Each turtle runs its own Crafty planner against current stock. Central can go offline once #5 accepts a request. SCADA, the miners and the FOBs are independent.
 
@@ -6,7 +6,7 @@ Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting 
 
 Update orders.lua on Central #0 only. Stop the old dashboard in its own tab with Ctrl+T and run `bg orders` after replacing it. Keep the recipe book. Crafting #5, Storage #4 and Crafty can keep running. Install scout.lua on Mining #6 and Scout #1. See [Scout setup and recovery](SCOUT.md).
 
-Central sends kit checks and launch requests only to Mining #6, which directs Scout #1 at the wired launch dock. Feedback follows the same path in reverse. Run `scout base 15` on #6 and `scout serve` on #1. Use **Orders > Mining** on #0. Confirm the displayed launch geometry before choosing the modem Y, checking the kit and confirming a launch. A checked request expires after a minute. The confirm button expires after seven seconds. The Mining panel works independently of the crafting controller. These IDs are routing checks on a trusted network.
+Central sends kit checks and launch requests only to Mining #6, which directs the selected Scout at the wired launch dock. Feedback follows the same path in reverse. Run `scout base 15` on #6 and `scout serve` on #1. Use **Orders > Mining** on #0. Confirm the displayed launch geometry before choosing the modem Y, checking the kit and confirming a launch. A checked request expires after a minute. The confirm button expires after seven seconds. The Mining panel works independently of the crafting controller. Tap the Scout row to cycle through registered Scouts. A stored Scout shows its chest and slot. See [check-ins](SCOUT.md#scout-check-ins) for label requirements. These IDs are routing checks on a trusted network.
 
 ## Install on the wired network
 
