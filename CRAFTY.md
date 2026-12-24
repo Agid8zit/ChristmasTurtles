@@ -1,4 +1,4 @@
-# Crafty 0.7 | Academy workshop
+# Crafty 0.9 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -27,6 +27,8 @@ crafty plan cable 2
 
 ## Shared miner dock
 
+In worker mode, Central can send a single book recipe grid or a local recipe key. Completed orders go to `sophisticatedstorage:chest_2` in front of Central. Keep `sophisticatedstorage:chest_0` available for intermediate results and furnace fuel. Manual commands below still default to chest_0. For manual pickup delivery, use e.g. `crafty dock make alloy 1 sophisticatedstorage:chest_2`.
+
 ~~~text
 crafty dock scan
 crafty dock plan alloy 1
@@ -35,7 +37,7 @@ crafty dock make alloy 1
 
 The first two commands only read the network. Verify the back modem reports a turtle name and the output is your sorter input, assumed to be `sophisticatedstorage:chest_0`. One alloy uses two andesite and two iron nuggets. Leave room for the result. Run the last command when ready.
 
-The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, including the output chest. It can use earlier results for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
+The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, except Central's reserved pickup chest `sophisticatedstorage:chest_2`. It can use earlier results from the working chest for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
 
 To change the destination for one order, include the batch count and chest name, for example `crafty dock plan shaft 1 minecraft:chest_6` followed by `crafty dock make shaft 1 minecraft:chest_6`. Without a matching output chest the job stops. Keep the sorter idle during transfers. If stock changes, a recipe fails or the output fills, inspect the turtle and destination before retrying. Clear any remaining items manually.
 
