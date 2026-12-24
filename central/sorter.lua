@@ -1,5 +1,5 @@
--- ChristmasTurtles sorter v3.4. Optional wired dock relay.
-local version = "Sorter v3.4"
+-- ChristmasTurtles sorter v3.5. Optional wired dock relay.
+local version = "Sorter v3.5"
 local cmd, name = ...
 local args = {...}
 local counter="sophisticatedstorage:chest_2"
@@ -549,7 +549,9 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     local protocol="ct.workshop.1"
     while true do
       local from,m=rednet.receive(protocol)
-      if from==0 and type(m)=="table" and m.kind=="counter" then
+      if from==6 and type(m)=="table" and m.kind=="fobLoot" then
+        request()
+      elseif from==0 and type(m)=="table" and m.kind=="counter" then
         local response=serve(m)
         if response then
           response.kind,response.request="counterResult",m.request
