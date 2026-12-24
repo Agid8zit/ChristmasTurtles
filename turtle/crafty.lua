@@ -1,7 +1,8 @@
--- Crafty 0.7 | ChristmasTurtles
+-- Crafty 0.9 | ChristmasTurtles
+local counter="sophisticatedstorage:chest_2"
 local function program(reporter,...)
 local print=reporter or print
-local cmd,key,n,amount,destination = ...
+local cmd,key,n,amount,destination,spec = ...
 local t = turtle
 local heated=cmd=="furnace"
 local dock=cmd=="dock" or heated
@@ -15,7 +16,9 @@ local function furnaceStatus(name)
     print(i,v and (v.count.." "..v.name) or "empty")
   end
 end
-local output=destination or "sophisticatedstorage:chest_0"
+local pickup=reporter~=nil or destination==counter
+local output=not pickup and destination or "sophisticatedstorage:chest_0"
+local final=pickup and counter or output
 if dock then
   cmd,key,n=key,n,amount
   modem=peripheral.wrap("back")
@@ -26,7 +29,7 @@ if dock then
   if not me then print("Enable sharing on back modem.") return end
   boxes={}
   local machines,seen,other={},{},{}
-  local found=false
+  local found,desk=false,false
   for _,name in ipairs(modem.getNamesRemote()) do
     if name:match("^minecraft:furnace_%d+$") then
       if not seen[name] then machines[#machines+1]=name end
@@ -36,7 +39,7 @@ if dock then
     end
     if name:match("^minecraft:chest_%d+$") or
        name:match("^sophisticatedstorage:chest_%d+$") then
-      boxes[#boxes+1]=name
+      if name==counter then desk=true else boxes[#boxes+1]=name end
       if name==output then found=true end
     end
   end
@@ -97,6 +100,8 @@ if dock then
     if cmd=="furnace" then return end
   end
   print((found and "Output " or "Missing ")..output)
+  if cmd=="scan" then print(desk and "Pickup chest_2 online" or "No pickup chest_2") end
+  if pickup and not desk then print("Missing "..counter) return end
   if not found or not cmd or cmd=="scan" then return end
 end
 local cc = "computercraft:"
@@ -272,6 +277,23 @@ if key=="casing" then
   print("mine the casing into the input.")
   return
 end
+-- A book job adds one temporary root recipe. All prerequisites still
+-- use local producers. Slot digits do not overlap their ingredient symbols.
+if spec then
+  assert(reporter and dock and spec.out==key and type(spec.cells)=="table" and #spec.cells==9,
+    "Invalid book recipe")
+  local pattern=""
+  for i=1,9 do
+    local index=spec.cells[i]
+    if index==0 then pattern=pattern.." "
+    else
+      items[tostring(i)]=assert(spec.options[index][1],"Missing choice")
+      pattern=pattern..i
+    end
+  end
+  key="grid"
+  recipes.grid={pattern,spec.out,spec.per}
+end
 if key then key=producers[key] or producers["create:"..key] or producers["minecraft:"..key] or key end
 local r = recipes[key]
 if key and (key=="slab" or key=="slabs" or key=="stairs" or stockOnly(key) or (r and stockOnly(r[2]))) then
@@ -371,7 +393,7 @@ local function scan(filter)
   for _,name in ipairs(boxes) do
     local contents=modem.callRemote(name,"list")
     for slot,v in pairs(contents) do
-      if not filter or filter[v.name] then
+      if (not spec or not v.nbt) and (not filter or filter[v.name]) then
         totals[v.name]=(totals[v.name] or 0)+v.count
         if filter then
           local list=sources[v.name] or {}
@@ -393,6 +415,29 @@ for species in ("oak spruce birch jungle acacia dark_oak mangrove cherry"):gmatc
 end
 local function buildPlan(name,count,stock)
   local steps,short,paths,used,extra,active={},{},{},{},{},{}
+  if spec then
+    local free,order={},{}
+    for id,n in pairs(stock) do free[id]=n end
+    for i,index in ipairs(spec.cells) do
+      if index>0 then order[#order+1]=i end
+    end
+    -- Reserve fixed slots first. Prefer full stacks, then known producers.
+    table.sort(order,function(a,b)
+      local x,y=#spec.options[spec.cells[a]],#spec.options[spec.cells[b]]
+      return x<y or x==y and a<b
+    end)
+    for _,i in ipairs(order) do
+      local best,score
+      for _,id in ipairs(spec.options[spec.cells[i]]) do
+        local available=free[id] or 0
+        local rank=available>=count and 3 or (producers[id] or smelts[id]) and 2 or 1
+        local value=rank*1000000+math.min(999999,available)
+        if not score or value>score then best,score=id,value end
+      end
+      items[tostring(i)]=best
+      free[best]=math.max(0,(free[best] or 0)-count)
+    end
+  end
   local wood
   for id,qty in pairs(stock) do
     if id:match("_planks$") and (not wood or qty>stock[wood]) then wood=id end
@@ -586,7 +631,7 @@ local function loadDock(count,layout)
       if src.left>0 then
         local qty=math.min(remaining,src.left)
         local current=modem.callRemote(src.box,"getItemDetail",src.slot)
-        if not current or current.name~=cell.id or current.count<qty then
+        if not current or current.name~=cell.id or current.count<qty or (spec and current.nbt) then
           return abort("Stock changed. Check "..src.box)
         end
         local moved=modem.callRemote(src.box,"pushItems",me,src.slot,qty,cell.slot)
@@ -634,7 +679,7 @@ local function loadBench(count)
   if not inventory("bottom") then return abort("Output missing.") end
   return true
 end
-local function craft(count,recipe,layout)
+local function craft(count,recipe,layout,to)
   local loadGrid=dock and loadDock or loadBench
   if not loadGrid(count,layout) then return false end
   t.select(16)
@@ -659,7 +704,7 @@ local function craft(count,recipe,layout)
     return false
   end
   if dock then
-    modem.callRemote(output,"pullItems",me,16,out.count)
+    modem.callRemote(to,"pullItems",me,16,out.count)
   else
     send(16,"bottom",t.dropDown)
   end
@@ -689,8 +734,8 @@ local function smelt(step,recipe)
     end
     error("Incomplete transfer. Inspect furnace.",0)
   end
-  local function collect(slot,n)
-    local moved=modem.callRemote(furnace,"pushItems",output,slot,n)
+  local function collect(slot,n,to)
+    local moved=modem.callRemote(furnace,"pushItems",to or output,slot,n)
     assert(moved==n,"Transfer blocked. Inspect furnace and output.")
   end
   local done=0
@@ -714,7 +759,12 @@ local function smelt(step,recipe)
         and (not c or c.name==recipe[2]) and (a and a.count or 0)+produced==qty,
         "Furnace contents changed. Inspect furnace.")
       if produced==qty then
-        collect(3,qty)
+        local deliver=math.min(step.deliver or 0,qty)
+        if qty>deliver then collect(3,qty-deliver) end
+        if deliver>0 then
+          collect(3,deliver,final)
+          step.deliver=step.deliver-deliver
+        end
         if b then collect(2,1) end
         break
       end
@@ -735,6 +785,19 @@ local function run()
     if not steps then return end
     if cmd=="plan" then print("Stock ready. Nothing moved.") return true end
   end
+  -- Allocate final smelts from the end. Earlier charcoal is ignition
+  -- fuel for later batches, so it must remain in the working inventory.
+  if pickup and r.smelt then
+    local remaining=batches
+    for i=#steps,1,-1 do
+      local step=steps[i]
+      if step.name==key then
+        step.deliver=math.min(step.count,remaining)
+        remaining=remaining-step.deliver
+      end
+    end
+    assert(remaining==0,"Final delivery mismatch")
+  end
   -- Recheck every step, but never expand the order again during execution.
   for _,step in ipairs(steps) do
     local recipe=recipes[step.name]
@@ -744,9 +807,9 @@ local function run()
       cells,need=layout(recipe,step.wood)
       local done=0
       while done<step.count do
-        local count=math.min(step.count-done,math.floor(64/recipe[3]))
+        local count=spec and step.name==key and 1 or math.min(step.count-done,math.floor(64/recipe[3]))
         if not check(step.count-done) then return end
-        if not craft(count,recipe,cells) then
+        if not craft(count,recipe,cells,step.name==key and final or output) then
           print("Stopped at "..step.name..". Check stock before retry.")
           return
         end
@@ -802,24 +865,28 @@ local function worker(mode)
     local m=peripheral.wrap("back")
     if not m or not m.getNameLocal or not m.getNameLocal() then return "Share back modem" end
     for i=1,16 do if turtle.getItemCount(i)>0 then return "Empty turtle" end end
+    local work,desk=false,false
     for _,box in ipairs(m.getNamesRemote()) do
-      if box=="sophisticatedstorage:chest_0" then return "Ready" end
+      if box=="sophisticatedstorage:chest_0" then work=true end
+      if box==counter then desk=true end
     end
-    return "No output chest"
+    if not work then return "No chest_0" end
+    if not desk then return "No pickup chest_2" end
+    return "Ready"
   end
   assert(peripheral.getType("back")=="modem" and not peripheral.call("back","isWireless"),"Attach wired modem behind turtle")
   rednet.open("back")
   local function hello()
     local ok,label=pcall(ready)
     rednet.send(5,{kind="worker",state=ok and label or "Check dock",last=last,
-      recipes=recipes,heat=mode=="furnace"},protocol)
+      recipes=recipes,grid=true,heat=mode=="furnace"},protocol)
   end
   print("Crafty #"..os.getComputerID().." serving #5")
   while true do
     hello()
     local from,m=rednet.receive(protocol,4)
     if from==5 and type(m)=="table" and m.kind=="do" and type(m.id)=="number"
-        and m.id>last.id and recipes[m.key] and (m.action=="plan" or m.action=="make")
+        and m.id>last.id and (recipes[m.key] or type(m.spec)=="table") and (m.action=="plan" or m.action=="make")
         and type(m.n)=="number" and m.n>=1 and m.n<=999 and m.n%1==0 then
       last={id=m.id,running=true}
       save(last)
@@ -835,7 +902,7 @@ local function worker(mode)
       local ok,result=pcall(function()
         local check=ready()
         if check~="Ready" then report(check) return false end
-        return program(report,mode and "furnace" or "dock",m.action,m.key,tostring(m.n))
+        return program(report,mode and "furnace" or "dock",m.action,m.key,tostring(m.n),nil,m.spec)
       end)
       if not ok then report(result) end
       local detail=table.concat(lines,"\n")
@@ -848,5 +915,5 @@ local function worker(mode)
 end
 local cmd,mode=...
 if cmd=="worker" then return worker(mode) end
-if cmd=="version" then print("Crafty 0.7") return end
+if cmd=="version" then print("Crafty 0.9") return end
 return program(nil,...)
