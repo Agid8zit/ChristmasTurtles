@@ -1,4 +1,4 @@
-# Crafty 0.10 | Academy workshop
+# Crafty 0.10.1 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -35,7 +35,7 @@ crafty book
 crafty find crafting_table
 crafty book minecraft:crafting_table
 crafty dock plan minecraft:crafting_table 1
-crafty dock make minecraft:crafting_table 1 sophisticatedstorage:chest_2
+crafty dock make minecraft:crafting_table 1
 ~~~
 
 Search lists recipe IDs with + for enabled and - for reference. Use the full recipe ID for an exact match. An output ID also works if it identifies a single recipe and does not name a different recipe. Book details number the grid from 1 to 9 by row and show the first ingredient choice plus the number of alternatives. Plans choose ingredients from current stock. Quantities are batches.
@@ -46,7 +46,7 @@ Run `crafty worker furnace` to resume managed service with the furnace, or `craf
 
 ## Shared miner dock
 
-In worker mode, Central can send a single book recipe grid or a local recipe key. Completed orders go to `sophisticatedstorage:chest_2` in front of Central. Keep `sophisticatedstorage:chest_0` available for intermediate results and furnace fuel. Manual commands below still default to chest_0. For manual pickup delivery, use e.g. `crafty dock make alloy 1 sophisticatedstorage:chest_2`.
+In worker mode, Central can send a single book recipe grid or a local recipe key. Completed orders go to `sophisticatedstorage:chest_2` in front of Central. Keep `sophisticatedstorage:chest_0` available for intermediate results and furnace fuel. Manual dock and furnace jobs also deliver finished goods to chest_2 by default. If it is offline, Crafty stops before taking ingredients. To send an order to the mining input explicitly, use `crafty dock make alloy 1 sophisticatedstorage:chest_0`.
 
 ~~~text
 crafty dock scan
@@ -54,7 +54,7 @@ crafty dock plan alloy 1
 crafty dock make alloy 1
 ~~~
 
-The first two commands only read the network. Verify the back modem reports a turtle name and the output is your sorter input, assumed to be `sophisticatedstorage:chest_0`. One alloy uses two andesite and two iron nuggets. Leave room for the result. Run the last command when ready.
+The first two commands only read the network. Verify the back modem reports a turtle name and the display shows chest_0 for work and chest_2 for delivery. One alloy uses two andesite and two iron nuggets. Leave room for the result. Run the last command when ready.
 
 The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, except Central's reserved pickup chest `sophisticatedstorage:chest_2`. It can use earlier results from the working chest for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
 
