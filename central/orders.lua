@@ -1,4 +1,4 @@
--- ChristmasTurtles workshop 1.6 | Central #0 and Crafting #5
+-- ChristmasTurtles workshop 1.7 | Central #0 and Crafting #5
 local role=os.getComputerID()
 local protocol="ct.workshop.1"
 local cmd,key,qty,target,extra=...
@@ -799,6 +799,7 @@ local function miningPanel()
     end
     local same=state and (not state.y or state.y==y) and (busy or not state.ticket or state.scout==nil or state.scout==selected)
     local phase=not live and "Run scout base 15 on #6" or same and state.phase or "Check new target"
+    if live and state.fleet then row(9,state.fleet,nil,c.lime) end
     row(10," "..phase,c.gray,c.white)
     local text=not live and "Check wired network" or not same and "Chest 15 / Scout #"..selected or
       (state.detail or (scout and "Ready for kit check" or "Run scout serve on #"..selected))
@@ -997,6 +998,41 @@ local function screen()
       if not view or now()-stamp>8000 then confirm=nil; draw(); send(5,{kind="view?"}) end
     end
   end
+end
+if role==0 and ({nearest=true,mine=true,recall=true,fleet=true,clear=true})[cmd] then
+  local args={...}
+  local m={action=cmd}
+  if cmd=="recall" then
+    m.index,m.worker=tonumber(key),tonumber(qty)
+    assert(m.index and m.worker,"orders recall <FOB number> <worker ID>")
+  elseif cmd=="clear" then m.worker=assert(tonumber(key),"orders clear <worker ID>")
+  elseif cmd=="nearest" then
+    m.x,m.y,m.z=tonumber(key),tonumber(qty),tonumber(target)
+    assert(m.x and m.y and m.z,"orders nearest X Y Z")
+  elseif cmd=="mine" then
+    m.worker=assert(tonumber(key),"orders mine <worker ID> <FOB number | xyz X Y Z> <miner command>")
+    local first=4
+    if qty=="xyz" then
+      m.x,m.y,m.z=tonumber(args[4]),tonumber(args[5]),tonumber(args[6])
+      assert(m.x and m.y and m.z,"Need XYZ")
+      first=7
+    else m.index=assert(tonumber(qty),"Use FOB number or xyz X Y Z") end
+    m.job={}
+    for i=first,#args do table.insert(m.job,args[i]) end
+    assert(m.job[1],"Specify a Miner command")
+    if m.job[1]=="excavate" then m.job[1]="tunnel" end
+  end
+  connect()
+  rednet.send(6,m,miningProtocol)
+  local limit=now()+6000
+  repeat
+    local from,result=rednet.receive(miningProtocol,1)
+    if from==6 and type(result)=="table" and result.kind=="fleet" then
+      print(result.detail);return
+    end
+  until now()>=limit
+  print("No receipt. Check orders fleet before retrying.")
+  return
 end
 if role==0 and cmd=="find" then
   os.queueEvent("ct_book_search",table.concat({...}," ",2))
