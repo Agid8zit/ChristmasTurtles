@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.10. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.11. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -217,6 +217,176 @@ local function survey(scouts)
   end
   return wire,packed
 end
+-- One worker in transit per controller. Persist each change before sending.
+local function dispatch(db,clock,scouts,remember,refresh,getState)
+  local bays,workers={},{}
+  local pendingAuto
+  local function recent(stamp) return stamp and clock()-stamp<11000 end
+  local function report(text)
+    print(text)
+    rednet.send(0,{kind="fleet",detail=text},protocol)
+  end
+  local function stage(op,phase)
+    op.phase=phase
+    db.operation=op
+    db.report=op.site.." #"..op.worker.." "..phase
+    writeRegistry(db)
+    report(db.report)
+  end
+  local function finish(op,text)
+    db.operation=nil
+    db.report=op.site.." #"..op.worker.." "..text
+    writeRegistry(db)
+    report(db.report)
+  end
+  local function available(r)
+    local b=bays[r.attendant]
+    return b and recent(b.time) and r.chest and peripheral.isPresent(r.chest)
+  end
+  local function nearest(x,y,z)
+    assert(type(x)=="number" and type(y)=="number" and type(z)=="number" and
+      x%1==0 and y%1==0 and z%1==0 and y>=-64 and y<=319,"Need whole XYZ")
+    local best,dist
+    for _,r in ipairs(db.sites) do
+      if available(r) then
+        local d=math.abs(x-r.parkX)+math.abs(z-r.parkZ)+math.abs(y-r.y)
+        if not dist or d<dist then best,dist=r,d end
+      end
+    end
+    assert(best,"No staffed FOB online")
+    return best,dist
+  end
+  local function locate(m)
+    if m.x then return nearest(m.x,m.y,m.z) end
+    local r=assert(db.sites[m.index],"Unknown FOB")
+    assert(available(r),"Start attendant on #"..(r.attendant or "?"))
+    return r,0
+  end
+  local function route(op,r)
+    local f=dirs[r.face]
+    local x,z=op.x-r.parkX,op.z-r.parkZ
+    local a,b=-f[1]*x-f[2]*z,-f[2]*x+f[1]*z
+    op.rx,op.ry,op.rz=a,op.y-r.y,b
+    op.face=({north="east",east="south",south="west",west="north"})[r.face]
+    local function line(n,pos,neg) return string.rep(n<0 and neg or pos,math.abs(n)) end
+    local lateral=a
+    if b<0 and a>=0 and a<=1 then lateral=-2 end
+    op.route=line(lateral,"1","3")..line(b,"0","2")..line(a-lateral,"1","3")..line(op.ry,"4","5")
+    assert(#op.route<=192,"Access exceeds 192 steps")
+    local u,v=0,0
+    for i=1,#op.route do
+      local d=op.route:sub(i,i)
+      u=u+(d=="1" and 1 or d=="3" and -1 or 0)
+      v=v+(d=="0" and 1 or d=="2" and -1 or 0)
+      assert(not (u==0 and (v==-1 or v==-2) or u==1 and v==-1),"Route crosses FOB")
+    end
+  end
+  local function bayOrder(op,action)
+    stage(op,action)
+    rednet.send(op.attendant,{kind="bayOrder",action=action,worker=op.worker,
+      ticket=op.ticket,label=op.label},protocol)
+  end
+  local function startWorker(op)
+    stage(op,op.job and "Starting" or "Unloading")
+    op.kind="workOrder"
+    rednet.send(op.worker,op,protocol)
+  end
+  local function begin(m)
+    local state=getState()
+    if m.action=="fleet" then return report(db.report or "No operation") end
+    if m.action=="clear" then
+      assert(db.operation and m.worker==db.operation.worker,"Check active worker ID")
+      return finish(db.operation,"manually cleared")
+    end
+    local r,dist=locate(m)
+    if m.action=="nearest" then
+      return report(r.name.." bay "..r.parkX.." "..r.y.." "..r.parkZ.." / "..dist.." steps direct")
+    end
+    assert(not db.operation and not state.busy,"Controller busy")
+    if pendingAuto and pendingAuto.worker==m.worker then pendingAuto=nil end
+    local id=m.worker
+    local unit=assert(scouts[id],"Register worker first")
+    assert(unit.label and unit.label~="","Missing label")
+    assert(id~=r.attendant,"Cannot deploy attendant")
+    local op={ticket=clock(),attendant=r.attendant,site=r.name,worker=id,label=unit.label,
+      x=m.x or r.parkX,y=m.x and m.y or r.y,z=m.z or r.parkZ}
+    if m.action=="mine" then
+      assert(dist<=192,"Choose closer FOB")
+      local jobs={stairs=true,tunnel=true,room=true,layer=true,probe=true,corners=true,
+        spokes=true,quarry=true,mine=true,resume=true,raise=true}
+      assert(type(m.job)=="table" and jobs[m.job[1]],"Unknown mining operation")
+      for i=2,#m.job do assert(tonumber(m.job[i]),"Use numeric arguments") end
+      local arity={stairs={1,1},raise={0,1},tunnel={3,3},mine={3,3},layer={2,2},
+        room={2,2},spokes={2,3},probe={2,2},corners={2,2},quarry={3,3},resume={0,0}}
+      local bounds=arity[m.job[1]]
+      assert(#m.job-1>=bounds[1] and #m.job-1<=bounds[2],"Check Miner arguments")
+      op.job=m.job
+      route(op,r)
+    end
+    if recent(workers[id]) and unit.site==r.name then
+      return bayOrder(op,"verify")
+    end
+    assert(op.job,"Run fob worker in the named bay")
+    assert(bays[r.attendant].calibrated,"Recover a worker here first to align attendant")
+    refresh()
+    local stored
+    for _,row in ipairs(state.scouts) do
+      if row.id==id and row.status=="Stored" and row.location:sub(1,#kitName+1)==kitName.." " then stored=true end
+    end
+    assert(stored,"Need worker in chest 15 or active in this bay")
+    bayOrder(op,"deploy")
+  end
+  local function handle(from,m)
+    if from==0 and ({mine=true,recall=true,nearest=true,fleet=true,clear=true})[m.action] then
+      local ok,err=pcall(begin,m)
+      if not ok then report(tostring(err)) end
+      return true
+    end
+    local op=db.operation
+    if m.kind=="bay" then
+      bays[from]={time=clock(),calibrated=m.calibrated}
+    elseif m.kind=="worker" then
+      workers[from]=clock()
+      local r=scouts[from]
+      if not r then remember(from,m.label,nil) end
+      if op and from==op.worker and m.label==op.label and op.phase=="Booting" then
+        remember(from,m.label,op.site)
+        startWorker(op)
+      end
+    elseif m.kind=="loot" and (scouts[from] or bays[from]) then
+      rednet.send(4,{kind="fobLoot"},"ct.workshop.1")
+    elseif op and op.ticket==m.ticket then
+      if m.kind=="bayResult" and from==op.attendant then
+        if not m.ok then finish(op,"Check attendant: "..tostring(m.detail))
+        elseif op.phase=="verify" then startWorker(op)
+        elseif op.phase=="deploy" then stage(op,"Booting")
+        elseif op.phase=="recover" then
+          workers[op.worker]=nil
+          remember(op.worker,op.label,nil)
+          finish(op,"Shipped to chest 15")
+        end
+      elseif m.kind=="working" and from==op.worker and op.phase=="Starting" then stage(op,"Mining")
+      elseif m.kind=="workResult" and from==op.worker and
+          (op.phase=="Mining" or op.phase=="Starting" or op.phase=="Unloading") then
+        if not m.ok then finish(op,"Check worker: "..m.detail)
+        else bayOrder(op,"recover") end
+      else return false end
+    else return false end
+    return true
+  end
+  return handle,function()
+    if pendingAuto and clock()-pendingAuto.time>60000 then pendingAuto=nil end
+    if pendingAuto and not db.operation and recent(workers[pendingAuto.worker]) then
+      local r=db.sites[pendingAuto.index]
+      if r and available(r) then
+        local m=pendingAuto
+        pendingAuto=nil
+        local ok,err=pcall(begin,m)
+        if not ok then report(tostring(err)) end
+      end
+    end
+  end,function(worker) pendingAuto={action="recall",index=db.last,worker=worker,time=clock()} end
+end
 local function miningBridge(db)
   local clock=function() return os.epoch("utc") end
   local state={kind="mining",phase="Waiting for Scout"}
@@ -245,7 +415,7 @@ local function miningBridge(db)
     state.scouts={}
     for id,r in pairs(scouts) do
       local item=not wire[id] and packed[id]
-      local status=item and item.status or docked(id) and "Docked"
+      local status=item and item.status or db.operation and db.operation.worker==id and db.operation.phase or docked(id) and "Docked"
         or (wire[id] or arrival[id] and clock()-arrival[id]<8500) and (r.site or "On wire")
         or state.busy and state.scout==id and "On mission" or "Off wire"
       table.insert(state.scouts,{id=id,status=status,location=item and item.location or nil})
@@ -254,6 +424,7 @@ local function miningBridge(db)
     state.online=docked(state.scout or 1) or false
   end
 
+  local fleet,auto,schedule=dispatch(db,clock,scouts,remember,refresh,function()return state end)
   local function savedSite(r)
     state.site=r
     state.phase=r.name.." saved"
@@ -263,6 +434,7 @@ local function miningBridge(db)
   if db and db.last then savedSite(db.sites[db.last]) end
   local sampleAt
   local function publish()
+    state.fleet=db and db.report
     if state.site and not state.busy and (not sampleAt or clock()-sampleAt>=5000) then
       local r=state.site
       local box,unit=probe(r)
@@ -279,15 +451,16 @@ local function miningBridge(db)
     rednet.send(0,state,protocol)
   end
   local function handle(from,m)
+    if fleet(from,m) then auto();return end
     if from==0 then
       local id=m.scout or 1
-      if m.action=="check" and not state.busy and type(m.ticket)=="number"
+      if m.action=="check" and not db.operation and not state.busy and type(m.ticket)=="number"
           and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74
           and docked(id) then
         sampleAt=nil
         state={kind="mining",phase="Checking kit",scout=id,ticket=m.ticket,y=m.y}
         rednet.send(id,{action="check",ticket=m.ticket,y=m.y},protocol)
-      elseif m.action=="launch" and state.ready and state.ticket==m.ticket
+      elseif m.action=="launch" and not db.operation and state.ready and state.ticket==m.ticket
           and state.y==m.y and clock()<=state.untilTime and state.scout==id and docked(id) then
         state.ready=nil
         state.busy=true
@@ -341,6 +514,7 @@ local function miningBridge(db)
           elseif m.kind=="complete" and state.chest then
             if state.site then
               state.site.attendant=m.attendant
+              schedule(from)
             end
             arrival[from],scanAt=clock(),nil
             remember(from,m.label,state.site and state.site.name)
@@ -646,6 +820,23 @@ local function kitPort(side)
   assert(hub.isPresentRemote(kitName),"Connect "..kitName)
   return assert(peripheral.wrap(kitName)),me
 end
+local function attendantSlots(inv,stock)
+  local all,marked={},{}
+  for k,v in pairs(stock) do
+    if worker(v.name) then
+      for i=1,v.count do all[#all+1]=k end
+      if inv.getItemDetail then
+        local detail=inv.getItemDetail(k)
+        local label=detail and detail.displayName or ""
+        if label:match("^FOB%-A%-%d+$") and v.count==1 then marked[#marked+1]=k end
+        if label:match("^Scout%-%d+$") and #all==1 then all[1]=false end
+      end
+    end
+  end
+  if #marked>0 then return marked end
+  if #all==1 and not all[1] then return {} end
+  return all
+end
 local function prepareKit(side,n,needed,preview)
   local inv,me=kitPort(side)
   local stock=inv.list()
@@ -674,8 +865,7 @@ local function prepareKit(side,n,needed,preview)
     for _,v in pairs(stock) do if v.name==id then count=count+v.count end end
     return count
   end
-  local attendants=0
-  for _,v in pairs(stock) do if worker(v.name) then attendants=attendants+v.count end end
+  local attendants=#attendantSlots(inv,stock)
   if attendants~=1 then problem("Need one attendant, found "..attendants) end
   for i=1,16 do
     if t.getItemDetail(i) then problem("Empty Scout before loading");break end
@@ -760,14 +950,9 @@ local function returnKit()
   end
   local held=t.getItemDetail(16)
   if not held then
-    local src
-    for k,v in pairs(inv.list()) do
-      if worker(v.name) then
-        assert(not src and v.count==1,"Keep one attendant in kit chest")
-        src=k
-      end
-    end
-    assert(src,"Missing attendant in kit chest")
+    local candidates=attendantSlots(inv,inv.list())
+    assert(#candidates==1,"Need one labelled FOB-A-<ID> attendant")
+    local src=candidates[1]
     assert(inv.pushItems(me,src,1,16)==1,"Attendant transfer blocked")
     held=t.getItemDetail(16)
   end
@@ -1103,6 +1288,7 @@ local function execute()
       sleep(0.5)
       rednet.open("front")
       rednet.send(6,{kind="complete",label=scoutLabel(),ticket=job.remote,attendant=job.attendant},protocol)
+      if fs.exists("/fob.lua") then shell.run("/fob.lua","worker") end
     end
   end
 end
