@@ -1,6 +1,6 @@
--- ChristmasTurtles scout 0.3. Use a level test line.
+-- ChristmasTurtles scout 0.4. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
-local cmd,arg,extra=...
+local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
 local modem="computercraft:wired_modem_full"
 local cable="computercraft:cable"
@@ -239,10 +239,16 @@ local function clear(down)
       (down and "Below: " or "Ahead: ")..b.name.." protected. Clear manually, then scout resume")
     -- Leave the equipment, dirt marker and worker slot alone.
     local slot
+    if job.shaft then
+      local id=drops[b.name] or b.name
+      local k=id=="minecraft:cobblestone" and 3 or id==marker and 8
+      local v=k and t.getItemDetail(k)
+      if v and v.name==id and v.count<64 then slot=k end
+    end
     for k=9,(job.spare and 13 or 15) do
       local item=t.getItemDetail(k)
       if not item then slot=slot or k
-      elseif item.name==(drops[b.name] or b.name) and item.count<60 then slot=k;break end
+      elseif item.name==(drops[b.name] or b.name) and item.count<64 then slot=k;break end
     end
     assert(slot,"Empty cargo slots 9-"..(job.spare and 13 or 15)..", then scout resume")
     t.select(slot)
@@ -251,6 +257,50 @@ local function clear(down)
     if not down then sleep(0.4) end
   end
   error("Unstable column. Check before scout resume")
+end
+local cobble="minecraft:cobblestone"
+local function filler(name)
+  return name==cobble or name=="minecraft:cobbled_deepslate"
+end
+local function supplies(kind)
+  local count,slot=0,nil
+  local function add(i,keep)
+    local item=t.getItemDetail(i)
+    if item and item.count>keep and ((kind==cable and item.name==cable) or
+      (kind==cobble and filler(item.name))) then
+      count=count+item.count-keep
+      slot=slot or i
+    end
+  end
+  for i=9,13 do add(i,0) end
+  if kind==cable then add(5,0) else add(3,1) end
+  return count,slot
+end
+local function cap()
+  local ok,b=t.inspectUp()
+  if ok then
+    assert(filler(b.name),"Blocked shaft cap: "..b.name)
+    return
+  end
+  local _,slot=supplies(cobble)
+  assert(slot,"Need cobble to close shaft")
+  t.select(slot)
+  assert(t.placeUp(),"Failed to close shaft")
+  ok,b=t.inspectUp()
+  assert(ok and filler(b.name),"Check shaft cover")
+end
+local function wire()
+  local ok,b=t.inspect()
+  if not (ok and b.name==cable) then
+    local _,slot=supplies(cable)
+    assert(slot,"Need more cable")
+    clear(false)
+    t.select(slot)
+    assert(t.place(),"Cannot place vertical cable")
+    ok,b=t.inspect()
+  end
+  assert(ok and b.name==cable and b.state.cable==true and b.state.modem=="none"
+    and not b.state.waterlogged,"Check vertical cable")
 end
 local function put(slot,id)
   local ok,b=t.inspectDown()
@@ -351,9 +401,19 @@ local function plan(n)
   local center="FXFXFXRRFR"
   local sides="FXFXLFXLFXRFX"
   local gap="RRFRFXDR"
+  if job and job.shaft then
+    -- P wires the wall below the launch modem. B closes the previous
+    -- turtle cell. Leave the last two cells for the modem and worker.
+    local launch=job.shaft.turn.."A"..job.shaft.approach.."A"
+    if job.shaft.turn=="R" and job.shaft.approach=="LSRFR" then
+      launch="SRFRA" -- modem already on right, omit two cancelling turns
+    end
+    local drop="DP"..("DBP"):rep(n-2).."DPURR"
+    return launch..drop..dock:sub(2)..center..sides..gap.."GUFLFRRW"
+  end
   return line..dock..center..sides..gap.."GUFLFRRW"
 end
-local motion={F=t.forward,R=t.turnRight,L=t.turnLeft,U=t.up,D=t.down}
+local motion={S=t.forward,F=t.forward,R=t.turnRight,L=t.turnLeft,U=t.up,D=t.down}
 local function advance()
   job.i=job.i+1
   job.pending=nil
@@ -370,8 +430,14 @@ local function execute()
         "Uncertain "..job.pending..". See scout status; scout recover before|after")
     end
     if motion[op] or op=="G" then
+      if op=="S" then assert(not t.inspect(),"Clear surface path, then scout resume") end
       if op=="F" then clear(false) end
-      if op=="D" then clear(true) end
+      if op=="D" then
+        if route:sub(job.i+1,job.i+1)=="B" then
+          assert(supplies(cobble)>0,"Need cover before descending")
+        end
+        clear(true)
+      end
       job.pending=op;save()
       if op=="G" then rig()
       else
@@ -381,6 +447,14 @@ local function execute()
           error((why or "Move failed")..". Fix and scout resume")
         end
       end
+    elseif op=="A" then
+      local ok,b=t.inspect()
+      assert(ok and b.name==modem and b.state.peripheral,"Face the active full launch modem")
+    elseif op=="P" then
+      wire()
+      local _,depth=route:sub(1,job.i):gsub("P","")
+      print("Cable Y",job.shaft.from-depth)
+    elseif op=="B" then cap()
     elseif op=="X" then clear(true)
     elseif op=="C" then
       put(5,cable)
@@ -394,8 +468,8 @@ local function execute()
   job.done=true;save()
   print("Outpost complete")
 end
-local function start(n,i,bank,baseID,spare)
-  job={bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
+local function start(n,i,bank,baseID,spare,shaftData)
+  job={shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
   save()
   execute()
 end
@@ -436,16 +510,85 @@ local function build(n,row)
   -- placing the cable/modem under its current square.
   start(n,row==0 and 1 or row*2,bank,baseID,spare)
 end
-if (cmd=="load" or cmd=="return") and arg and arg:match("^minecraft:chest_%d+$") then
+local turns={front="",left="L",right="R",back="RR"}
+-- Surface routes are relative to looking at the modem. S never digs.
+local approaches={here="",left="LSRFR",right="RSLSL",past="LSRSSRSR",pastRight="RSLSSLSL"}
+local function sideModem()
+  local side
+  for _,s in ipairs({"front","left","right","back"}) do
+    if wired(s) then
+      assert(not side,"Multiple wired modems beside Scout")
+      side=s
+    end
+  end
+  return side
+end
+local function shaft(target,from,preview)
+  local approach=assert(approaches[offset or "here"],"Use here, left, right, past or pastRight")
+  local _,steps=approach:gsub("[SF]","")
+  assert(from and target and from%1==0 and target%1==0 and from-target>=3,
+    "Use scout shaft <modem Y> [start Y], at least 3 below")
+  local n=from-target
+  assert(n<=384,"Check Y coordinates")
+  print("Shaft",offset or "here","surface moves",steps)
+  print("Start Y",from,"Modem Y",target)
+  print("Worker Y",target+1,"Depth",n)
+  print("Cable",n,"Caps",n-2,"+ 1 cobble")
+  print("Fuel",n+52+steps,"including spare")
+  local wires=supplies(cable)
+  local covers=supplies(cobble)
+  print("Loaded",wires,"wire",covers,"caps")
+  local side=sideModem()
+  print("Launch modem",side or "missing")
+  if offset=="left" and side then
+    if side=="right" then print("Forward, right, dig forward,")
+    else print("Face modem, left, forward,") end
+    print(side=="right" and "right, down" or "right, dig forward, right, down")
+  end
+  if preview then return end
+  assert(not job or job.done,"Use scout resume or scout status")
+  assert(shell.resolveProgram("rig"),"Install rig.lua first")
+  assert(side,"Need one full wired modem beside Scout")
+  assert(peripheral.call(side,"getNameLocal"),"Enable sharing on the launch modem")
+  local fuel=t.getFuelLevel()
+  assert(fuel=="unlimited" or fuel>=n+52+steps,"Refuel before descending")
+  requireItem(1,"create:deployer",1)
+  requireItem(3,cobble,1)
+  requireItem(4,"minecraft:redstone_torch",1)
+  requireItem(5,cable,1)
+  requireItem(6,modem,1)
+  requireItem(7,chest,1)
+  requireItem(8,marker,1)
+  assert(wires>=n,"Add cable in slots 9-13")
+  assert(covers>=n-2,"Add cobble or cobbled deepslate in 9-13")
+  assert(not t.getItemDetail(14) and not t.getItemDetail(16),"Clear slots 14 and 16")
+  rednet.open(side)
+  rednet.broadcast("ready?",protocol)
+  local id,msg=rednet.receive(protocol,4)
+  assert(type(msg)=="table" and type(msg.bank)=="string" and msg.bank:match("^minecraft:chest_%d+$"),
+    "Start scout base with launch and battery chest names")
+  cells(side,msg.bank,true)
+  print("Base",id,"Modem",side)
+  start(n,1,msg.bank,id,true,{turn=turns[side],approach=approach,from=from,target=target})
+end
+if cmd=="shaft" or cmd=="plan" then
+  shaft(tonumber(arg),tonumber(extra or "77"),cmd=="plan")
+elseif (cmd=="load" or cmd=="return") and arg and arg:match("^minecraft:chest_%d+$") then
   assert(not job or job.done,"Finish the active build first")
-  cells("bottom",arg,cmd=="load")
+  local side=wired("bottom") and "bottom" or assert(sideModem(),"Need launch modem")
+  cells(side,arg,cmd=="load")
 elseif cmd=="build" and not extra then build(tonumber(arg),0)
 elseif cmd=="continue" then build(tonumber(arg),tonumber(extra))
 elseif cmd=="resume" then execute()
 elseif cmd=="status" then
   if not job or job.done then print("No active build");return end
   print("Distance",job.n,"Step",job.i,"of",#plan(job.n))
-  if job.i<=job.n*2 then print("Cable row",math.floor(job.i/2)) end
+  if job.shaft then
+    local prefix=plan(job.n):sub(1,job.i-1)
+    local _,down=prefix:gsub("D","")
+    local _,up=prefix:gsub("U","")
+    print("Last Y",job.shaft.from-down+up,"Modem Y",job.shaft.target)
+  elseif job.i<=job.n*2 then print("Cable row",math.floor(job.i/2)) end
   print("Next",plan(job.n):sub(job.i,job.i),"Pending",job.pending or "none")
 elseif cmd=="recover" then
   assert(job and motion[job.pending] and (arg=="before" or arg=="after"),
@@ -466,4 +609,5 @@ elseif cmd=="boot" then
   boot()
   if job and not job.done and job.i==#plan(job.n) then job.done=true;save() end
 else print("scout build N | continue N row | resume | status")
+  print("scout plan | shaft <Y> [start Y] [side]")
   print("scout load | return <battery chest>") end
