@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.6. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.7. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -313,12 +313,15 @@ coal_ore deepslate_coal_ore
 rooted_dirt podzol mycelium mud clay sand red_sand gravel sandstone red_sandstone
 snow snow_block short_grass tall_grass fern large_fern dead_bush netherrack
 ]]):gmatch("%S+") do terrain["minecraft:"..name]=true end
+local function liquid(b)
+  return b.name=="minecraft:water" or b.name=="minecraft:lava" or b.name=="minecraft:bubble_column"
+end
 local function clear(down)
   local inspect=down and t.inspectDown or t.inspect
   local dig=down and t.digDown or t.dig
   for _=1,64 do
     local ok,b=inspect()
-    if not ok then return end
+    if not ok or (job.shaft and liquid(b)) then return end
     assert(terrain[b.name] and not (b.state and b.state.waterlogged),
       (down and "Below: " or "Ahead: ")..b.name.." protected. Clear manually, then scout resume")
     -- Leave the equipment, dirt marker and worker slot alone.
@@ -414,6 +417,24 @@ local function prepareKit(side,n,needed,preview)
   pack(3,cobble,stone)
   pack(nil,deep,n-1-stone)
   if nextSlot>13 then problem("Leave cargo space for digging") end
+  -- Top off a partial cover stack without taking the last cargo slots.
+  local allowance=16
+  for _,id in ipairs({cobble,deep}) do
+    local planned=id==cobble and stone or n-1-stone
+    local spare=math.min(allowance,total(id),(-planned)%64)
+    if spare>0 then
+      local slot
+      for _,m in ipairs(moves) do if m.id==id then slot=m.to end end
+      if slot then need(slot,id,spare);allowance=allowance-spare end
+    end
+  end
+  if allowance>0 and nextSlot<=11 then
+    for _,id in ipairs({cobble,deep}) do
+      local spare=math.min(total(id),allowance)
+      if spare>0 then need(nextSlot,id,spare);allowance=allowance-spare;break end
+    end
+  end
+  print("Extra seal blocks",16-allowance)
   local fuel=t.getFuelLevel()
   if fuel~="unlimited" and fuel<needed then
     local qty=math.ceil((needed-fuel)/80)
@@ -477,9 +498,39 @@ local function supplies(kind)
   if kind==cable then add(5,0) else add(3,1) end
   return count,slot
 end
+-- Seal only exposed faces. Never use the rig's last cobble or future caps.
+local function patch(face,reserve)
+  local inspect=t["inspect"..face]
+  local ok,b=inspect()
+  if not ok or not liquid(b) then return end
+  local count,slot=supplies(cobble)
+  assert(slot and count>reserve,"Need extra cobble for "..b.name.." leak. Add in 9-13, scout resume")
+  local id=t.getItemDetail(slot).name
+  t.select(slot)
+  for _=1,3 do
+    t["place"..face]()
+    local filled,block=inspect()
+    if filled and filler(block.name) then
+      print("Sealed",b.name)
+      return id
+    end
+    if filled and not liquid(block) then break end
+    sleep(0.1)
+  end
+  error("Could not seal "..b.name.." "..face..". Check before resume",0)
+end
+-- Displace liquid before placing a cable, chest or modem. Remove only
+-- our temporary plug, immediately before the equipment takes its place.
+local function drySlot(face)
+  local id=patch(face,0)
+  if id then
+    local ok,b=t["inspect"..face]()
+    assert(ok and b.name==id and t["dig"..face](),"Check temporary fluid plug")
+  end
+end
 local function cap()
   local ok,b=t.inspectUp()
-  if ok then
+  if ok and not liquid(b) then
     assert(filler(b.name),"Blocked shaft cap: "..b.name)
     return
   end
@@ -496,6 +547,7 @@ local function wire()
     local _,slot=supplies(cable)
     assert(slot,"Need more cable")
     clear(false)
+    drySlot("")
     t.select(slot)
     assert(t.place(),"Cannot place vertical cable")
     ok,b=t.inspect()
@@ -515,10 +567,13 @@ local function put(slot,id)
   end
   requireItem(slot,id,1)
   clear(true)
+  if job.shaft then drySlot("Down") end
   job.placing=job.i;save()
   t.select(slot)
   assert(t.placeDown())
   assert(below(id),"Placement failed: "..id)
+  local _,placed=t.inspectDown()
+  assert(not (placed.state and placed.state.waterlogged),"Waterlogged "..id)
 end
 local function boot()
   local ok,b=t.inspect()
@@ -600,6 +655,44 @@ local function rig()
     if job.kit then returnKit() else cells("front",job.bank,false) end
   end
 end
+-- Trace the rig footprint first so the seal pass skips every internal face.
+-- Each turn and move remains a normal checkpoint, including lower inspections.
+local function protectedRoom(path)
+  local dx,dz={0,1,0,-1},{1,0,-1,0}
+  local function key(x,z) return x..","..z end
+  local function trace(visit)
+    local x,z,d=0,0,1
+    for op in path:gmatch(".") do
+      if op=="R" then d=d%4+1
+      elseif op=="L" then d=(d+2)%4+1
+      elseif op=="F" then x,z=x+dx[d],z+dz[d] end
+      visit(op,x,z,d)
+    end
+  end
+  local inside,checked={},{}
+  trace(function(_,x,z) inside[key(x,z)]=true end)
+  local out=""
+  trace(function(op,x,z,d)
+    local pos=key(x,z)
+    if (op=="X" or op=="H" or op=="M") and not checked[pos] then
+      checked[pos]=true
+      local walls=""
+      for i=1,4 do
+        if not inside[key(x+dx[d],z+dz[d])] then walls=walls.."V" end
+        walls=walls.."R"
+        d=d%4+1
+      end
+      if not walls:find("V") then walls="" end
+      out=out.."T"..walls
+      if op=="X" then
+        out=out.."DJ"..walls.."U"
+        return
+      end
+    end
+    out=out..op
+  end)
+  return out
+end
 -- Each token is one checkpoint. F advances at scout height, X clears
 -- the block underneath. The last loop opens the actual rig footprint.
 local function plan(n)
@@ -616,7 +709,12 @@ local function plan(n)
       launch="SRFRA" -- modem already on right, omit two cancelling turns
     end
     local drop="DP"..("DBP"):rep(n-2).."DPURR"
-    return launch..drop..dock:sub(2)..center..sides..gap..(job.remote and "GUWD" or "GUFLFRRW")
+    local room=dock:sub(2)..center..sides..gap
+    if job.seal then
+      drop=drop:gsub("P","RVRVRVRP",n-2)
+      room=protectedRoom(room)
+    end
+    return launch..drop..room..(job.remote and "GUWD" or "GUFLFRRW")
   end
   return line..dock..center..sides..gap.."GUFLFRRW"
 end
@@ -630,6 +728,17 @@ end
 local function execute()
   assert(job and not job.done,"No active build")
   local route=plan(job.n)
+  -- Upgrade an earlier descent only before entering the rig footprint.
+  if job.shaft and not job.seal and not job.pending and job.i<=route:find("M") then
+    local _,wiredCount=route:sub(1,job.i-1):gsub("P","")
+    local fuel=t.getFuelLevel()
+    if fuel=="unlimited" or fuel>=job.n-wiredCount+68 then
+      job.i=job.i+7*math.min(wiredCount,job.n-2)
+      job.seal=true
+      route=plan(job.n)
+      save()
+    end
+  end
   while job.i<=#route do
     local op=route:sub(job.i,job.i)
     if job.pending then
@@ -661,6 +770,9 @@ local function execute()
       wire()
       local _,depth=route:sub(1,job.i):gsub("P","")
       print("Cable Y",job.shaft.from-depth)
+    elseif op=="V" or op=="T" or op=="J" then
+      local _,caps=route:sub(job.i):gsub("B","")
+      patch(op=="V" and "" or op=="T" and "Up" or "Down",caps)
     elseif op=="B" then cap()
     elseif op=="X" then clear(true)
     elseif op=="C" then
@@ -684,7 +796,7 @@ local function execute()
   end
 end
 local function start(n,i,bank,baseID,spare,shaftData)
-  job={remote=shaftData and shaftData.ticket,kit=bank==kitName and shaftData and shaftData.kit or nil,shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
+  job={seal=shaftData~=nil,remote=shaftData and shaftData.ticket,kit=bank==kitName and shaftData and shaftData.kit or nil,shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
   save()
   execute()
 end
@@ -751,7 +863,7 @@ local function shaft(target,from,preview,ticket)
   print("Start Y",from,"Modem Y",target)
   print("Worker Y",target+1,"Depth",n)
   print("Cable",n,"Caps",n-2,"+ 1 cobble")
-  print("Fuel",n+52+steps,"including spare")
+  print("Fuel",n+68+steps,"including spare")
   local wires=supplies(cable)
   local covers=supplies(cobble)
   if cmd~="kit" then print("Loaded",wires,"wire",covers,"caps") end
@@ -763,7 +875,7 @@ local function shaft(target,from,preview,ticket)
     print(side=="right" and "right, down" or "right, dig forward, right, down")
   end
   if preview then
-    if cmd=="kit" then prepareKit(assert(side,"Need side modem"),n,n+52+steps,true) end
+    if cmd=="kit" then prepareKit(assert(side,"Need side modem"),n,n+68+steps,true) end
     return
   end
   assert(not job or job.done,"Use scout resume or scout status")
@@ -778,10 +890,10 @@ local function shaft(target,from,preview,ticket)
   if ticket then assert(id==6 and msg.kit and side=="right","Check Mining #6 and right modem") end
   if msg.kit then
     assert(msg.bank==kitName,"Unexpected kit chest")
-    if not prepareKit(side,n,n+52+steps,false) then return end
+    if not prepareKit(side,n,n+68+steps,false) then return end
   else
     local fuel=t.getFuelLevel()
-    assert(fuel=="unlimited" or fuel>=n+52+steps,"Refuel before descending")
+    assert(fuel=="unlimited" or fuel>=n+68+steps,"Refuel before descending")
     requireItem(1,"create:deployer",1)
     requireItem(3,cobble,1)
     requireItem(4,"minecraft:redstone_torch",1)
@@ -816,7 +928,7 @@ local function serve()
         approved=nil
         local ok,ready,detail=pcall(function()
           assert(sideModem()=="right","Check right modem")
-          return prepareKit("right",77-m.y,77-m.y+54,true)
+          return prepareKit("right",77-m.y,77-m.y+70,true)
         end)
         if ok and ready then approved={ticket=m.ticket,y=m.y,time=os.epoch("utc")} end
         rednet.send(6,{kind="checked",ticket=m.ticket,ok=approved~=nil,
