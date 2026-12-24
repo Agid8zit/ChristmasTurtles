@@ -1,4 +1,22 @@
-# Scout 0.3 — forward dock field notes
+# Scout 0.4 — forward dock field notes
+
+## Vertical FOB with a relay below the starting turtle
+
+Use the named base mode below. The advanced mining turtle runs scout.lua with rig.lua installed. Finish its miner jobs first. This is a one-way deployment. Scout stays at the FOB. It uses its own checkpoints and does not update the original miner dock or map.
+
+Place the turtle beside an active full wired modem at the same height. With the modem on its right, leave the first block straight ahead clear. The left route moves forward, turns right, digs through one ordinary wall block if necessary, moves into that space and turns right again to face the modem. It verifies the full modem before descending. Nothing is dug directly below the starting position. The shaft is under the wall, with a parallel cable column under the launch modem. Check both columns for existing wiring, machines and intersecting stairs. The cable column can reuse an existing plain cable. At the bottom the rig needs a solid torch floor and a clearable area extending three blocks away from the cable, two left and one right when looking away from the cable.
+
+~~~text
+scout plan -10 77 left
+scout shaft -10 77 left
+scout status
+~~~
+
+Plan only reads inventory and detects the modem. Check the printed side and coordinates before starting. The first number is the forward modem Y. The second is the turtle block Y at launch (default 77). No GPS or terrain survey is performed. The worker stands one block higher. Left and right are relative to looking toward the launch modem. The default here starts directly under Scout and is unsuitable above a relay. Right, past and pastRight require open surface paths. Commands are case sensitive.
+
+For the example depth of 87 bring 141 or more movement fuel. Use slots 1-8 from the table below with slot 2 empty, 64 cobble in 3 and 64 cables in 5. Put at least 23 more cables in 9 and 22 more cobblestone or cobbled deepslate in 10. Clear 11-16. Extra stack quantities are fine. In general allow one cable per level plus depth minus two caps and one cobblestone for Rig. Keep at least one inventory slot free for excavation. The controller supplies the batteries through the named chest.
+
+Scout closes each vacated shaft cell starting at floor level. The bottom two spaces are reserved for the modem and worker. It verifies the cover, cable and forward link. Use a shallow test at a separate clear site before a long mission. Protected terrain, liquids and full cargo can stop the turtle below a sealed floor. Provide independent access from the side for recovery. Fix the obstruction and use `scout resume`. Use the recovery procedure below for uncertain motion. Never move Scout manually while resuming. A completed shaft ends in the same worker delivery test as the level route.
 
 ## Shared network and manual battery charging
 
@@ -11,7 +29,7 @@ Use scout.lua on a dedicated base computer and on Scout. Update rig.lua on Scout
 
 Scout takes a primary in 2 and a spare in 15. Slots 9-13 are for digging, 14 is for the first battery after a swap, and 16 receives the worker. The rig checks sharing, retries once with the spare after a clean failure, then checks sharing and base communication. The base expects one newly visible empty vanilla chest. Scout returns tried cells to row two and the untouched spare to row one through the new wired connection. It then sends the dirt marker to request the worker.
 
-For an optional transfer test while idle on the base modem use `scout load minecraft:chest_13` then `scout return minecraft:chest_13`. The primary goes to row two even during this test. Move it back to row one by hand. There is no automatic charger or verified inventory charge reading. A battery in row two may have plenty of charge left.
+For an optional transfer test while idle on or beside the base modem use `scout load minecraft:chest_13` then `scout return minecraft:chest_13`. The primary goes to row two even during this test. Move it back to row one by hand. There is no automatic charger or verified inventory charge reading. A battery in row two may have plenty of charge left.
 
 If both attempts fail, inspect the rig and restore the gap pose. Replace the battery in slot 2 if needed. Leave the base program running and use `scout finish`. Clear space in the battery chest if returns were blocked. The base listener stores its chest list in memory. Restarting it mid-build loses the original list. Legacy `base retry` only applies to isolated networks.
 
