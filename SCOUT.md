@@ -1,4 +1,14 @@
-# Scout 0.5 — forward dock field notes
+# Scout 0.6 — forward dock field notes
+
+## Central dispatch on the wired network
+
+Use one controller session per mission. Central #0 runs `bg orders`. Mining #6 runs `scout base 15`. Scout #1 runs `scout serve` with an empty inventory, a pickaxe and rig.lua. Check the actual launch height before starting. Remote mode assumes Y 77, a shared full modem on the right and the left bypass around the relay. It cannot measure absolute Y. Use the local commands below for other layouts.
+
+1. Open Orders > Mining. The monitor shows Mining #6 and the Scout status reported by #6. Select the modem Y with the four buttons. The initial target is -10.
+2. Tap Check kit. Scout inspects chest_15 without moving anything. Resolve shortages and check again. The kit check does not survey terrain or test battery charge.
+3. Tap Launch FOB and confirm the displayed Y within seven seconds. Scout accepts the checked target only from #6, rechecks stock, loads and departs. No automatic launch retry runs.
+4. During the descent Scout leaves the wired network. The monitor shows the last confirmed phase. If the link never comes up, check Scout locally. Keep #6 running, since chest discovery and mission status use in-memory state.
+5. At the forward modem Scout reconnects, verifies the new empty chest with #6 and returns the kit. Remote missions deploy the attendant from above the rig gap. Scout then drops into the gap facing the modem and reports the attendant ID through #6. This differs from the local route's final position. If the final report is lost, verify locally before taking any further action. The panel covers FOB establishment only. It does not dispatch miner.lua or automate recovery.
 
 ## Single FOB kit chest at headquarters
 
