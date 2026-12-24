@@ -1,4 +1,4 @@
-# Central crafting | Workshop 1.0
+# Central crafting | Workshop 1.1
 
 Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting #5 maintains a queue, picks a docked turtle and coordinates with Storage #4. Each turtle runs its own Crafty planner against current stock. Central can go offline once #5 accepts a request. SCADA, the miners and the FOBs are independent.
 
@@ -43,6 +43,26 @@ orders status
 
 With multiple monitors, choose one with `bg orders screen monitor_0` using its actual peripheral name. Run `orders` in the foreground to diagnose display problems. The screen uses text scale 0.5 and needs at least 26x17 characters.
 
+## Recipe book on Central #0
+
+Workshop 1.1 is a Central-only upgrade. Keep the 1.0 programs running on Crafting, Storage and the workers. Stop only the old dashboard tab with Ctrl+T. Return to the shell tab. For an upgrade, first run `mv orders.lua orders10.lua` with an unused backup name. On a fresh install use the previous section's orders.lua and add the catalog before launching the dashboard.
+
+~~~text
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/orders.lua orders.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/workshop.ct /workshop.ct
+bg orders
+~~~
+
+Allow about 700 KB free on Central for the program and catalog. The catalog is optional. The other three tabs still work without it.
+
+1. Open **Book**. **0 Vanilla** is first. The remaining 117 recipe namespaces are alphabetical. Tap a mod, or use **All** to search across mods. Use the arrows by the selected name to change mods. **Mods** returns to the index.
+2. Tap **Search** to open a touch keyboard. Filter the index by mod name or exact index number. Inside a mod, type a recipe ID, item name or Crafty key. Spaces and underscores are interchangeable. **Clear** removes the filter, **Done** hides the keyboard. Changing mods clears the filter.
+3. For physical typing, focus the Orders tab on Central and tap Search. Type or paste, use Backspace and press Enter. From a separate shell tab on Central, `orders find mechanical press` searches the selected mod or all mods from the index. Run `orders find` alone to clear. The dashboard must be running on that same computer.
+4. Tap a recipe to see its ID, output count, shape and numbered ingredients. Read shaped slots across each row. A dash marks an empty slot. Tap any occupied slot to inspect all item alternatives. Special recipes can have dynamic results or incomplete details.
+5. Green **+** entries link to matching worker recipes. **Open order** selects one batch in Orders. Review worker and quantity and tap **Plan** before **Make**. Opening a record sends no job. The 9,518-record snapshot links 45 Crafty keys. Other entries are reference only, including shape variants. The existing Orders tab retains its own full worker list and furnace options.
+
+Rebuild the compact text catalog with `python tools/workshop.py` from the repository. It reads the sibling Crafty Loaded/loaded.jsonl by default. Optional arguments are the input JSONL and output file paths.
+
 ## First order
 
 Allow several seconds for registration. Check Crew for Storage Ready and a Ready turtle. Select alloy, leave the batch count at one and tap Plan. Check Queue for the result. For a detailed report, run `orders report` on Central. A plan never moves items or reserves stock. Make followed by CONFIRM within seven seconds starts a new order and rechecks stock. The Worker button cycles through Auto and available IDs.
@@ -59,7 +79,7 @@ orders report
 orders make alloy 1
 ~~~
 
-- `orders list` shows Crafty recipe keys and output per batch. Counts are **batches**, from 1 to 999. The initial remote catalog is Crafty's curated recipes. The raw compendium and ambiguous grids are not deployed.
+- `orders list` shows Crafty recipe keys and output per batch. Counts are **batches**, from 1 to 999. The initial remote catalog is Crafty's curated recipes. The Book tab shows the larger catalog for reference.
 - `orders make shaft 2 9` assigns two batches (16 shafts) to CraftOS turtle #9, if present. Omit the last number for automatic rotation. A busy or unavailable target can leave a job waiting while another eligible job runs.
 - `orders make charcoal 8` needs a furnace worker. Furnace-enabled workers can also handle ordinary recipes. Pin an order to a furnace worker when you want automatic smelting of missing ingredients.
 - `orders cancel 3` removes waiting order #3. Active jobs stay assigned to their worker. `orders report 3` shows the tail of its report if it is among the last six completed attempts.
