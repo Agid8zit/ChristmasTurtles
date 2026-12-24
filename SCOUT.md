@@ -1,4 +1,45 @@
-# Scout 0.10 — forward dock field notes
+# Scout 0.11 — forward dock field notes
+
+## Wired mining operations
+
+Install while idle. Stop the old listener or dashboard with Ctrl+T in its own tab. Keep the registry, checkpoints, sorter configuration and recipe book. The installer checks the scripts before replacing them and saves previous scripts with a timestamped backup. Use the same installer on each machine.
+
+```shell
+wget run https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/fobsetup.lua
+```
+
+* On Central #0 run the installer and then `bg orders`. Run mining commands from the shell in another tab. The Mining page shows the last phase on row 9.
+* On Storage #4 run the installer and restart `sorter managed relay` with your existing relay options, or `sorter managed` if you use no relay. Verify `sorter show` includes `sophisticatedstorage:chest_0` as an input. Adjust the input constant in fob.lua on workers if needed. Never sort the kit chest.
+* On Mining #6 run the installer and then `scout base 15`. Leave the controller running. Use one operation at a time.
+* On the labelled worker in the parking spot append `worker` to the installer command. Run `scout checkin 1` if this worker hasn't registered at FOB-01. Run `fob worker`. The installer adds fob.lua, miner.lua, scout.lua and a startup hook. Keep rig.lua for establishing new bases.
+* On the attendant above the modem append `attendant` to the installer command. Keep a pickaxe equipped, inventory empty and at least 20 fuel for testing. Run `fob test 1` with the worker ID. It checks clear neighboring spaces and returns to the modem without digging. A successful test leaves it facing the space above the worker. Run `fob attendant`. Keep this turtle on the modem and leave its facing alone. The older attendant.lua diagnostic does not run the bay service.
+
+### First recovery and redeployment
+
+1. Verify the input chest, free space in chest 15, working cable and both active turtles. Remove personal cargo. Recovery unloads all 16 slots. Keep the FOB and base loaded.
+2. On Central run `orders recall 1 1` for site 1, worker 1. The attendant locates the correct turtle. The worker empties itself and signals readiness. The attendant checks the ID and label again, digs down, returns above the modem and transfers the item into chest 15. Watch for Stored. Confirm the actual item and label in the chest before the first redeployment. The first successful recovery records the bay orientation by leaving the attendant facing it.
+3. Add cobblestone or cobbled deepslate and charcoal or coal to chest 15. Use `orders mine 1 1 tunnel 1 1 4` for a short straight test. The attendant pulls one labelled worker, places it in the calibrated bay, verifies the computer ID and boots it. When the startup hook checks in, #6 sends the work. The worker faces away from the modem. Fuel and up to three stacks of stone come from chest 15. A worker at the bay can take a job directly.
+4. Completion requests pickup automatically. Future Central deployments also request Scout pickup when the programmed attendant and Scout both report within a minute of completion. Leave just the attendant on duty. Each worker must return to the bay individually. There is no command to break arbitrary nearby turtles. For future kit launches use one attendant uniquely labelled `FOB-A-<ID>` among stored workers. The installer supplies this label on an unlabelled attendant.
+
+### Commands on Central
+
+```shell
+orders fleet
+orders nearest X Y Z
+orders recall FOB_NUMBER WORKER_ID
+orders mine WORKER_ID FOB_NUMBER OPERATION ...
+orders mine WORKER_ID xyz X Y Z OPERATION ...
+```
+
+A numbered job uses the worker bay at modem Y as the local origin. XYZ uses the nearest staffed site with its forward chest online, measured by the sum of differences along the three axes from the bay. The worker digs an access path to XYZ and treats that point as the local origin. A tunnel starts one block ahead. The facing is 90 degrees right of the original surface launch heading. XYZ access is limited to 192 moves. It follows horizontal legs then a vertical leg, with a detour for the modem. It does not find alternate paths around arbitrary obstacles. Check terrain, server chunk loading, active builds and other shafts first. There is no GPS correction or chunk loader.
+
+Operations include `tunnel W H L` (also `excavate W H L`), `stairs STEPS`, `raise [STEPS]`, `mine W H L` on a saved staircase, `room Y HEIGHT`, `layer Y HEIGHT`, `spokes Y RADIUS [HEIGHT]`, `probe Y RADIUS`, `corners Y RADIUS`, `quarry Y RADIUS HEIGHT` and `resume`. Use an interior origin with room for the first forward step for chunk operations. At origin Y the worker can start horizontal cuts directly. For lower levels first build stairs with the same worker and origin. Saves are local per worker, site and origin under /ct-work-*. Surface Miner saves are independent.
+
+Rednet carries commands and sorting requests. Inventory transfers use the wired modem. Workers return for unload and supplies. Loot goes to the mining input, and #6 requests a managed sort on #4. Away from the cable the worker cannot stream cargo or report progress. The access leg patches adjacent liquid and can stop on a blocked path, insufficient supplies or full inventory.
+
+### Recovery
+
+Run `orders fleet` before repeating a command. Check both turtles physically after interruption. The controller persists an outstanding operation and does not replay a placement or dig on restart. If a turtle stops off wire, recover it manually. Do not restart a job from an uncertain position. After checking nothing is running, `orders clear WORKER_ID` releases a stale controller record only. A worker parked at the same origin with a paused job can take `resume` after restarting `fob worker`. If a recovered item remains in attendant slot 1 after a blocked transfer, return the attendant to the modem facing the bay, free space and run `fob ship Scout-1` with the actual label, then `fob attendant`. A fresh bay needs a successful recovery before automated placement. These checks assume a trusted wired network.
 
 ## Scout check-ins
 
@@ -6,7 +47,7 @@ Run `scout base 15` on Mining #6. On a Scout already parked against the shared F
 
 Mining remembers Rednet sender IDs and labels in the existing FOB registry. Scouts without a label get `Scout-<ID>`. Give each turtle a unique label before pickup. If you rename one, check in again. Tap the Scout row in Central's Mining panel to cycle through registered IDs. The selected Scout must be serving to check a kit. Each approval belongs to one Scout. Keep one launch per listener session.
 
-A FOB name is a reported location while connected, without GPS verification. Mining checks shared turtle IDs and, for missing Scouts, wired chests and barrels every five seconds while polled. Stored shows a chest and slot. Where item details omit the computer ID, matching uses the registered label on a turtle item. A different turtle with the same label can fool this check. Duplicate matches show Ambiguous. Off wire alone cannot confirm pickup. Remove stored Scouts from the kit chest before loading a new attendant.
+A FOB name is a reported location while connected, without GPS verification. Mining checks shared turtle IDs and, for missing Scouts, wired chests and barrels every five seconds while polled. Stored shows a chest and slot. Where item details omit the computer ID, matching uses the registered label on a turtle item. A different turtle with the same label can fool this check. Duplicate matches show Ambiguous. Off wire alone cannot confirm pickup. Use a uniquely marked attendant when sharing chest 15.
 
 ## Persistent FOB records on Mining #6
 
@@ -22,7 +63,7 @@ For Central-dispatched vertical missions with a configured origin, #6 saves the 
 
 ## Water and lava on vertical missions
 
-Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.10, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.10 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
+Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.11, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.11 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
 
 On each descent Scout records whether it dug the block it entered. When leaving that cell, Scout replaces a mined block with cobblestone or cobbled deepslate. A pre-existing open room stays open, even when Scout mined rock alongside it for the cable. The kit check still budgets for solid ground all the way down.
 
@@ -40,7 +81,7 @@ Use one controller session per mission. Central #0 runs `bg orders`. Mining #6 r
 2. Tap Check kit. Scout inspects chest_15 without moving anything. Resolve shortages and check again. The kit check does not survey terrain or test battery charge.
 3. Tap Launch FOB and confirm the displayed Y within seven seconds. Scout accepts the checked target only from #6, rechecks stock, loads and departs. No automatic launch retry runs.
 4. During the descent Scout leaves the wired network. The monitor shows the last confirmed phase. If the link never comes up, check Scout locally. Keep #6 running, since chest discovery and mission status use in-memory state.
-5. At the forward modem Scout reconnects, verifies the new empty chest with #6 and returns the kit. Remote missions deploy the attendant from above the rig gap. Scout then drops into the gap facing the modem and reports the attendant ID through #6. This differs from the local route's final position. If the final report is lost, verify locally before taking any further action. The panel covers FOB establishment only. It does not dispatch miner.lua or automate recovery.
+5. At the forward modem Scout reconnects, verifies the new empty chest with #6 and returns the kit. Remote missions deploy the attendant from above the rig gap. Scout then drops into the gap facing the modem and reports the attendant ID through #6. This differs from the local route's final position. If the final report is lost, verify locally before taking any further action. Use the Central shell commands above for mining orders and pickup.
 
 ## Single FOB kit chest at headquarters
 
