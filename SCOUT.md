@@ -2,24 +2,71 @@
 
 ## Wired mining operations
 
-Install while idle. Stop the old listener or dashboard with Ctrl+T in its own tab. Keep the registry, checkpoints, sorter configuration and recipe book. The installer checks the scripts before replacing them and saves previous scripts with a timestamped backup. Use the same installer on each machine.
+Update idle machines individually. Stop the running program in its own tab with Ctrl+T and run these commands from the root directory (`cd /`). Skip a delete if the file is absent. If replacing an existing fob.lua, delete just that file before downloading it. Keep your registry, checkpoints, sorter configuration, rig.lua and recipe book.
+
+### Mining #6
 
 ```shell
-wget run https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/fobsetup.lua
+delete scout.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/scout.lua scout.lua
+scout base 15
 ```
 
-* On Central #0 run the installer and then `bg orders`. Run mining commands from the shell in another tab. The Mining page shows the last phase on row 9.
-* On Storage #4 run the installer and restart `sorter managed relay` with your existing relay options, or `sorter managed` if you use no relay. Verify `sorter show` includes `sophisticatedstorage:chest_0` as an input. Adjust the input constant in fob.lua on workers if needed. Never sort the kit chest.
-* On Mining #6 run the installer and then `scout base 15`. Leave the controller running. Use one operation at a time.
-* On the labelled worker in the parking spot append `worker` to the installer command. Run `scout checkin 1` if this worker hasn't registered at FOB-01. Run `fob worker`. The installer adds fob.lua, miner.lua, scout.lua and a startup hook. Keep rig.lua for establishing new bases.
-* On the attendant above the modem append `attendant` to the installer command. Keep a pickaxe equipped, inventory empty and at least 20 fuel for testing. Run `fob test 1` with the worker ID. It checks clear neighboring spaces and returns to the modem without digging. A successful test leaves it facing the space above the worker. Run `fob attendant`. Keep this turtle on the modem and leave its facing alone. The older attendant.lua diagnostic does not run the bay service.
+Leave the controller running. Use one operation at a time.
+
+### Central #0
+
+```shell
+delete orders.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/orders.lua orders.lua
+bg orders
+```
+
+Use the Central shell for mining commands. The Mining page shows the last phase on row 9.
+
+### Storage #4
+
+```shell
+delete sorter.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/sorter.lua sorter.lua
+sorter show
+sorter managed relay
+```
+
+Keep your usual relay options. Use `sorter managed` if you have no relay. Check that `sophisticatedstorage:chest_0` is an input. Adjust the input constant in the worker's fob.lua if needed. Keep chest 15 out of sorter routes.
+
+### Worker #1 at FOB-01
+
+```shell
+delete scout.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/scout.lua scout.lua
+delete miner.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/miner.lua miner.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/fob.lua fob.lua
+fob install worker
+fob worker
+```
+
+For a worker that hasn't registered here, run `scout checkin 1` before `fob worker`. The one-time `fob install worker` command writes the turtle's own startup hook so it can accept orders after being placed again. It downloads nothing.
+
+### Attendant #7
+
+Keep a pickaxe equipped, inventory empty and at least 20 fuel for testing. Leave the attendant on top of the modem in its original orientation.
+
+```shell
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/fob.lua fob.lua
+fob install attendant
+fob test 1
+```
+
+The one-time attendant command enables local startup. The test looks for worker #1 under adjacent spaces and returns to the modem without digging. Once it verifies the ID, run `fob attendant`. Leave the attendant facing the bay. The old attendant.lua diagnostic cannot run the bay service.
 
 ### First recovery and redeployment
 
 1. Verify the input chest, free space in chest 15, working cable and both active turtles. Remove personal cargo. Recovery unloads all 16 slots. Keep the FOB and base loaded.
 2. On Central run `orders recall 1 1` for site 1, worker 1. The attendant locates the correct turtle. The worker empties itself and signals readiness. The attendant checks the ID and label again, digs down, returns above the modem and transfers the item into chest 15. Watch for Stored. Confirm the actual item and label in the chest before the first redeployment. The first successful recovery records the bay orientation by leaving the attendant facing it.
 3. Add cobblestone or cobbled deepslate and charcoal or coal to chest 15. Use `orders mine 1 1 tunnel 1 1 4` for a short straight test. The attendant pulls one labelled worker, places it in the calibrated bay, verifies the computer ID and boots it. When the startup hook checks in, #6 sends the work. The worker faces away from the modem. Fuel and up to three stacks of stone come from chest 15. A worker at the bay can take a job directly.
-4. Completion requests pickup automatically. Future Central deployments also request Scout pickup when the programmed attendant and Scout both report within a minute of completion. Leave just the attendant on duty. Each worker must return to the bay individually. There is no command to break arbitrary nearby turtles. For future kit launches use one attendant uniquely labelled `FOB-A-<ID>` among stored workers. The installer supplies this label on an unlabelled attendant.
+4. Completion requests pickup automatically. Future Central deployments also request Scout pickup when the programmed attendant and Scout both report within a minute of completion. Leave just the attendant on duty. Each worker must return to the bay individually. There is no command to break arbitrary nearby turtles. For future kit launches use one attendant uniquely labelled `FOB-A-<ID>` among stored workers. `fob install attendant` sets this label on an unlabelled attendant.
 
 ### Commands on Central
 
