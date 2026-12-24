@@ -1,4 +1,4 @@
-# Crafty 0.10.1 | Academy workshop
+# Crafty 0.11 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -120,7 +120,7 @@ crafty furnace plan glass 1
 crafty furnace make glass 1
 ~~~
 
-Check for one glass block in the sorter input. Crafty reserves one coal or charcoal for each group of up to eight items per smelting step. Small orders can waste burn time. It tries to return any unused fuel item to storage. Smelting runs in the furnace while Crafty waits.
+Check for one glass block in Central's pickup chest. Crafty reserves one coal or charcoal for each group of up to eight items per smelting step. Small orders can waste burn time. It tries to return any unused fuel item to storage. Smelting runs in the furnace while Crafty waits.
 
 | Command | Operation |
 |---|---|
@@ -130,6 +130,12 @@ Check for one glass block in the sorter input. Crafty reserves one coal or charc
 | `crafty furnace make belt` | Use dried kelp, unpack blocks, then cook any remainder before crafting |
 
 Only furnace mode adds smelting to the planner. If progress stalls for 45 polls, the output fills, or a transfer fails, check the furnace, turtle and destination before retrying. The furnace can continue burning after Crafty stops. Clear any remaining slots manually. Furnace behavior has been tested with simulated inventories and needs multiplayer verification.
+
+## Ingot orders
+
+Use **Craft** on Central and search for the ingot. Select the **[Furnace]** row. For iron, the terminal equivalents are `orders plan ironingot 8` on Central and `crafty furnace plan ironingot 8` at an idle turtle. Replace plan with make to produce eight new ingots. Finished items go to chest_2. For other recipes the furnace worker first consumes stocked ingots and smelts missing quantities into chest_0 for the next step.
+
+Use the metal name followed by ingot for iron, copper, gold, zinc, platinum, aluminum, lead, nickel, silver and uranium. Crafty checks raw materials, then supported crushed materials, then ore and deepslate ore. Gold also accepts nether gold ore. Each input type gets its own fuel budget. The five Immersive Engineering routes use that mod's raw material and ore IDs. These static routes need an in-game check for modpack overrides. Plan checks supplies. Crafty stops if the furnace returns an unexpected output.
 
 ## Starting with no fuel
 
