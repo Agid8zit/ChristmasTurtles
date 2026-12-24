@@ -1,4 +1,4 @@
--- ChristmasTurtles workshop 1.4 | Central #0 and Crafting #5
+-- ChristmasTurtles workshop 1.5 | Central #0 and Crafting #5
 local role=os.getComputerID()
 local protocol="ct.workshop.1"
 local cmd,key,qty,target,extra=...
@@ -753,6 +753,66 @@ local function browser()
   return {paint=paint,input=input,find=find,reset=function() choose(nil) end}
 end
 
+local miningProtocol="ChristmasTurtles.scout.1"
+local function miningPanel()
+  local state,stamp,y,confirm=nil,0,-10,nil
+  local c=colors
+  local function request(action)
+    rednet.send(6,{action=action,y=y,ticket=action=="check" and now() or state and state.ticket},miningProtocol)
+  end
+  local function open()
+    confirm=nil
+    request("poll")
+  end
+  local function receive(m)
+    state,stamp=m,now()
+    if (m.busy or m.finished) and m.y then y=m.y end
+    if not m.ready or m.y~=y then confirm=nil end
+  end
+  local function paint(w,h,bar,row)
+    local live=state and now()-stamp<8000
+    local busy=state and (state.busy or state.finished)
+    local scout=live and state.online
+    local ready=scout and state.ready and state.y==y and now()<state.untilTime
+    if not ready or confirm and now()>confirm then confirm=nil end
+    row(1," Central > Mining > Scout",c.blue)
+    row(4," MINING #6  "..(live and "Online" or "No reply"),nil,live and c.lime or c.orange)
+    row(5," SCOUT #1   "..(not live and "Unknown" or state.finished and "At FOB" or busy and "On mission" or scout and "Docked" or "Off wire"),nil,c.lightBlue)
+    row(6," Y 77 / right modem / left",c.gray)
+    row(7," FOB modem Y "..y.."  ("..(77-y).."m)",nil,c.yellow)
+    for i,d in ipairs({-10,-1,1,10}) do
+      local x=math.floor((i-1)*w/4)
+      bar(x+1,8,math.floor(i*w/4)-x,string.format(" %+d",d),busy and c.gray or c.blue,nil,
+        function()
+          if not busy then y=math.min(74,math.max(-63,y+d)); confirm=nil end
+        end)
+    end
+    local same=state and (not state.y or state.y==y)
+    local phase=not live and "Run scout base 15 on #6" or same and state.phase or "Check new target"
+    row(10," "..phase,c.gray,c.white)
+    local text=not live and "Check wired network" or not same and "Chest 15 / Scout #1" or
+      (state.detail or (scout and "Ready for kit check" or "Run scout serve on #1"))
+    if same and state.chest then text=state.chest.." / "..text end
+    for i=0,h-15 do row(11+i,text:sub(i*w+1,(i+1)*w)) end
+    if not busy then
+      bar(1,h-2,w," Check kit  /  chest 15",scout and c.blue or c.gray,nil,function()
+        if scout then confirm=nil; state.ready=false; request("check") end
+      end)
+      bar(1,h,w,confirm and " CONFIRM DIG to Y "..y or " Launch FOB >",ready and (confirm and c.red or c.green) or c.gray,nil,function()
+        if not ready or now()-stamp>=8000 or now()>=state.untilTime then return end
+        if confirm and now()<confirm then
+          confirm=nil
+          state.ready=false
+          request("launch")
+        else confirm=now()+7000 end
+      end)
+    else
+      row(h,state.finished and " Deployment complete" or " Check local scout status",c.gray)
+    end
+  end
+  return {open=open,receive=receive,paint=paint}
+end
+
 local function screen()
   local name=key
   if not name then
@@ -770,6 +830,7 @@ local function screen()
   local view,stamp,buttons,notice=nil,0,{},"Waiting for Crafting #5"
   local book=browser()
   local store=storePanel()
+  local mining=miningPanel()
   local tab,page,selected,count,worker=1,1,"alloy",1,nil
   local confirm,pending,lastTouch,spec
   local function submit(action)
@@ -824,7 +885,7 @@ local function screen()
         bar(1,y+1,w," "..info,nil,c.lightGray,fn)
       end
       task(5,"Craft  >", "Crafting and smelting",c.green,function() tab=4; book.reset() end)
-      task(8,"Mining", "Controller pending",c.gray,function() tab=7 end)
+      task(8,"Mining  >", "Controller #6 / Scout #1",c.purple,function() tab=7; mining.open() end)
       task(11,"Storage  >", "Retrieve or deposit",c.blue,function() tab=5; store.open("stock") end)
       if live and h>=20 then
         row(h-3," Storage "..view.storage.." | "..#view.queue.." waiting",nil,c.lightBlue)
@@ -833,10 +894,7 @@ local function screen()
       row(h," "..notice,c.gray)
       return
     elseif tab==7 then
-      row(5," MINING",nil,c.yellow)
-      row(7," No controller connected")
-      row(8," Use miner at the dock")
-      bar(1,h-1,w," < Orders",c.blue,nil,function() tab=1 end)
+      mining.paint(w,h,bar,row)
       return
     end
     if not live then row(3," Waiting for controller...") return end
@@ -905,6 +963,9 @@ local function screen()
       elseif b.kind=="ack" and pending and b.request==pending then
         pending=nil; notice=b.text; draw()
       end
+    elseif event=="rednet_message" and a==6 and d==miningProtocol and type(b)=="table" and b.kind=="mining" then
+      mining.receive(b)
+      if tab==7 then draw() end
     elseif event=="rednet_message" and a==4 and d==protocol and type(b)=="table" then
       if store.receive(b) and tab==5 then draw() end
     elseif tab==5 and store.input(event,a) then draw()
@@ -919,6 +980,7 @@ local function screen()
     elseif event=="monitor_resize" and a==name then confirm=nil; draw()
     elseif event=="timer" and a==timer then
       timer=os.startTimer(2)
+      if tab==7 then rednet.send(6,{action="poll"},miningProtocol); draw() end
       if store.timer() and tab==5 then draw() end
       if confirm and now()>confirm then confirm=nil; draw() end
       if pending and now()-pending>6000 then pending=nil; notice="Check queue before retry"; draw() end
