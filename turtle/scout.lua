@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.5. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.6. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -20,6 +20,80 @@ local function singleStack(items)
 end
 local function wired(side)
   return peripheral.getType(side)=="modem" and not peripheral.call(side,"isWireless")
+end
+-- Controller #6 keeps the last confirmed phase while Scout leaves the wire.
+local function miningBridge()
+  local clock=function() return os.epoch("utc") end
+  local state={kind="mining",phase="Waiting for Scout"}
+  local seen=0
+  local function publish()
+    state.online=seen>0 and clock()-seen<8500
+    if state.phase=="Scout docked" and not state.online then state.phase="Waiting for Scout" end
+    if state.ready and (not state.online or clock()>state.untilTime) then
+      state.ready=nil
+      state.phase="Check kit again"
+    end
+    rednet.send(0,state,protocol)
+  end
+  local function handle(from,m)
+    if from==0 then
+      if m.action=="check" and not state.busy and type(m.ticket)=="number"
+          and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74
+          and clock()-seen<8500 and seen>0 then
+        state={kind="mining",phase="Checking kit",ticket=m.ticket,y=m.y}
+        rednet.send(1,{action="check",ticket=m.ticket,y=m.y},protocol)
+      elseif m.action=="launch" and state.ready and state.ticket==m.ticket
+          and state.y==m.y and clock()<=state.untilTime and clock()-seen<8500 then
+        state.ready=nil
+        state.busy=true
+        state.phase="Launch sent"
+        state.detail="Waiting for #1"
+        rednet.send(1,{action="launch",ticket=m.ticket,y=m.y},protocol)
+      end
+      publish()
+    elseif from==1 then
+      if m.kind=="dock" then
+        seen=clock()
+        if not state.ticket then state.phase="Scout docked" end
+        if state.phase=="Checking kit" and clock()-state.ticket>12000 then
+          state.phase="Retry kit check"
+        end
+      elseif m.ticket and m.ticket==state.ticket then
+        if m.kind=="checked" and state.phase=="Checking kit" then
+          seen=clock()
+          state.ready=m.ok==true
+          state.untilTime=clock()+60000
+          state.phase=state.ready and "Kit ready" or "Kit blocked"
+          state.detail=m.detail
+        elseif state.busy then
+          if m.kind=="depart" then
+            seen=0
+            state.phase="Scout dispatched"
+            state.detail="Off wire until FOB links"
+          elseif m.kind=="stop" then
+            state.phase="Check Scout"
+            state.detail=m.detail
+            state.busy=m.active
+          elseif m.kind=="complete" and state.chest then
+            state.phase="FOB online"
+            state.finished=true
+            state.detail="Attendant #"..tostring(m.attendant).." on"
+            state.busy=false
+          end
+        end
+      else return end
+      publish()
+    end
+  end
+  local function linked(name)
+    if state.busy then
+      state.chest=name
+      state.phase="FOB linked"
+      state.detail="Awaiting attendant"
+      publish()
+    end
+  end
+  return handle,linked
 end
 local function base()
   local kit=(arg=="15" or arg==kitName) and not extra
@@ -86,11 +160,15 @@ local function base()
   rednet.open(side)
   print("Home",home)
   print("Ready for scout")
+  if kit and os.getComputerID and os.getComputerID()==6 then print("Central #0 > Mining #6 > Scout #1") end
   local remote,src,armed=nil,nil,retry
+  local handle,linked=miningBridge()
   local scout,confirmed
   while not remote do
     local from,msg=rednet.receive(protocol,0.5)
-    if msg=="ready?" and not retry and (not scout or scout==from) then
+    if kit and type(msg)=="table" and os.getComputerID()==6 then
+      handle(from,msg)
+    elseif msg=="ready?" and not retry and (not scout or scout==from) then
       scout,armed=from,true
       rednet.send(from,named and {bank=extra,kit=kit} or "ready",protocol)
     elseif named and scout and from==scout and msg=="verified" then
@@ -105,7 +183,7 @@ local function base()
       if dest and not next(dest.list()) and (not confirmed or confirmed==found) then
         confirmed=found
         rednet.send(from,"ack",protocol)
-        if kit then print("Verified FOB",found,"Scout",scout) end
+        if kit then print("Verified FOB",found,"Scout",scout); linked(found) end
       else
         print("Need exactly one new empty chest")
         rednet.send(from,"check chest",protocol)
@@ -278,8 +356,9 @@ end
 local function prepareKit(side,n,needed,preview)
   local inv,me=kitPort(side)
   local stock=inv.list()
-  local ok=true
+  local ok,issues=true,{}
   local function problem(msg)
+    issues[#issues+1]=msg
     print(msg)
     ok=false
   end
@@ -344,8 +423,8 @@ local function prepareKit(side,n,needed,preview)
   for id,count in pairs(missing) do
     problem("Short "..count.." "..(id==deep and "cobble or cobbled deepslate" or id))
   end
-  if not ok then print("Blocked. Nothing moved.");return false end
-  if preview then print("Kit ready. Nothing moved.");return true end
+  if not ok then print("Blocked. Nothing moved.");return false,table.concat(issues," / ") end
+  if preview then print("Kit ready. Nothing moved.");return true,n.." cable / "..(n-1).." stone / "..needed.." fuel" end
   for _,move in ipairs(moves) do
     local v=inv.list()[move.from]
     assert(v and v.name==move.id and v.nbt==move.hash and v.count>=move.n,"Kit changed")
@@ -461,11 +540,11 @@ local function boot()
   error("Worker placed. Check power, then scout boot")
 end
 local function receive()
-  assert(below(chest),"Stand above the forward chest")
+  if not job.remote then assert(below(chest),"Stand above the forward chest") end
   local present,b=t.inspect()
   if present and worker(b.name) then return boot() end
   assert(not present,"Clear worker position above modem")
-  local inv=assert(peripheral.wrap("bottom"),"Chest unavailable")
+  local inv=not job.remote and assert(peripheral.wrap("bottom"),"Chest unavailable")
   local function held()
     local item=t.getItemDetail(16)
     if item then assert(worker(item.name),"Empty slot 16 before receiving") end
@@ -537,7 +616,7 @@ local function plan(n)
       launch="SRFRA" -- modem already on right, omit two cancelling turns
     end
     local drop="DP"..("DBP"):rep(n-2).."DPURR"
-    return launch..drop..dock:sub(2)..center..sides..gap.."GUFLFRRW"
+    return launch..drop..dock:sub(2)..center..sides..gap..(job.remote and "GUWD" or "GUFLFRRW")
   end
   return line..dock..center..sides..gap.."GUFLFRRW"
 end
@@ -597,10 +676,15 @@ local function execute()
   print("Outpost complete")
   if job.kit and job.attendant then
     print("Attendant #"..job.attendant.." powered on")
+    if job.remote then
+      sleep(0.5)
+      rednet.open("front")
+      rednet.send(6,{kind="complete",ticket=job.remote,attendant=job.attendant},protocol)
+    end
   end
 end
 local function start(n,i,bank,baseID,spare,shaftData)
-  job={kit=bank==kitName and shaftData and shaftData.kit or nil,shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
+  job={remote=shaftData and shaftData.ticket,kit=bank==kitName and shaftData and shaftData.kit or nil,shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
   save()
   execute()
 end
@@ -655,7 +739,8 @@ local function sideModem()
   end
   return side
 end
-local function shaft(target,from,preview)
+local function shaft(target,from,preview,ticket)
+  if ticket then offset="left" end
   local approach=assert(approaches[offset or "here"],"Use here, left, right, past or pastRight")
   local _,steps=approach:gsub("[SF]","")
   assert(from and target and from%1==0 and target%1==0 and from-target>=3,
@@ -686,10 +771,11 @@ local function shaft(target,from,preview)
   assert(side,"Need one full wired modem beside Scout")
   assert(peripheral.call(side,"getNameLocal"),"Enable sharing on the launch modem")
   rednet.open(side)
-  rednet.broadcast("ready?",protocol)
+  if ticket then rednet.send(6,"ready?",protocol) else rednet.broadcast("ready?",protocol) end
   local id,msg=rednet.receive(protocol,4)
   assert(type(msg)=="table" and type(msg.bank)=="string" and msg.bank:match("^minecraft:chest_%d+$"),
     "Run scout base 15 on the controller")
+  if ticket then assert(id==6 and msg.kit and side=="right","Check Mining #6 and right modem") end
   if msg.kit then
     assert(msg.bank==kitName,"Unexpected kit chest")
     if not prepareKit(side,n,n+52+steps,false) then return end
@@ -709,8 +795,47 @@ local function shaft(target,from,preview)
     cells(side,msg.bank,true)
   end
   print("Base",id,"Modem",side)
-  start(n,1,msg.bank,id,true,{kit=msg.kit,turn=turns[side],approach=approach,from=from,target=target})
+  if ticket then rednet.send(6,{kind="depart",ticket=ticket},protocol) end
+  start(n,1,msg.bank,id,true,{ticket=ticket,kit=msg.kit,turn=turns[side],approach=approach,from=from,target=target})
 end
+local function serve()
+  assert(os.getComputerID()==1,"Run on Scout #1")
+  assert(not job or job.done,"Use scout status for active job")
+  assert(sideModem()=="right","Face forward with the launch modem on the right")
+  assert(shell.resolveProgram("rig"),"Install rig.lua first")
+  rednet.open("right")
+  print("Scout #1 serving Mining #6")
+  print("Y 77 / right modem / left shaft")
+  local approved
+  while true do
+    rednet.send(6,{kind="dock"},protocol)
+    local from,m=rednet.receive(protocol,3)
+    if from==6 and type(m)=="table" and type(m.ticket)=="number"
+        and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74 then
+      if m.action=="check" then
+        approved=nil
+        local ok,ready,detail=pcall(function()
+          assert(sideModem()=="right","Check right modem")
+          return prepareKit("right",77-m.y,77-m.y+54,true)
+        end)
+        if ok and ready then approved={ticket=m.ticket,y=m.y,time=os.epoch("utc")} end
+        rednet.send(6,{kind="checked",ticket=m.ticket,ok=approved~=nil,
+          detail=ok and detail or tostring(ready)},protocol)
+      elseif m.action=="launch" and approved and approved.ticket==m.ticket and approved.y==m.y
+          and os.epoch("utc")-approved.time<=65000 then
+        approved=nil
+        local ok,err=pcall(shaft,m.y,77,false,m.ticket)
+        if ok and job and job.remote==m.ticket and job.done then return end
+        local active=job and not job.done or false
+        local reason=ok and "Kit changed. Check again" or tostring(err)
+        print(reason)
+        rednet.send(6,{kind="stop",ticket=m.ticket,detail=reason,active=active},protocol)
+        if active then return end
+      end
+    end
+  end
+end
+if cmd=="serve" then return serve() end
 if cmd=="shaft" or cmd=="plan" or cmd=="kit" then
   shaft(tonumber(arg),tonumber(extra or "77"),cmd~="shaft")
 elseif (cmd=="load" or cmd=="return") and arg and arg:match("^minecraft:chest_%d+$") then
