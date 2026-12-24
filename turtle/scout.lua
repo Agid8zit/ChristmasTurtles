@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.8. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.9. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -21,12 +21,162 @@ end
 local function wired(side)
   return peripheral.getType(side)=="modem" and not peripheral.call(side,"isWireless")
 end
+-- Mining #6. Only the remote left bypass has known launch geometry.
+local dirs={north={0,-1},east={1,0},south={0,1},west={-1,0}}
+local function project(d,y)
+  local f=dirs[d.face]
+  local dx,dz=f[1],f[2]
+  -- One forward, then one right. At depth the rig extends to the right
+  -- of the original launch facing. Its chest is behind that launch vector.
+  local x,z=d.x+dx-dz,d.z+dz+dx
+  return {x=x,y=y,z=z,face=d.face,chunkX=math.floor(x/16),chunkZ=math.floor(z/16),
+    attendantY=y+1,parkX=x-dz,parkZ=z+dx,chestX=x-dx,chestZ=z-dz}
+end
+local paths={"/ct-fobs-a","/ct-fobs-b"}
+local function readRegistry()
+  local best,found
+  for _,path in ipairs(paths) do
+    if fs.exists(path) then
+      found=true
+      local f=assert(fs.open(path,"r"))
+      local data=textutils.unserialize(f.readAll())
+      f.close()
+      if type(data)=="table" and type(data.seq)=="number" and type(data.sites)=="table"
+          and (not best or data.seq>best.seq) then best=data end
+    end
+  end
+  assert(best or not found,"Check /ct-fobs-a and /ct-fobs-b")
+  return best or {seq=0,sites={}}
+end
+local function writeRegistry(db)
+  db.seq=db.seq+1
+  local file=assert(fs.open(paths[1+db.seq%2],"w"))
+  file.write(textutils.serialize(db))
+  file.close()
+end
+local function siteName(i) return ("FOB-%02d"):format(i) end
+local function coords(r) return r.x.." "..r.y.." "..r.z end
+local function storeSite(db,row)
+  local index=#db.sites+1
+  for i,r in ipairs(db.sites) do
+    if r.x==row.x and r.y==row.y and r.z==row.z then
+      index=i
+      row.measured=row.measured or r.measured
+      if not row.ticket then
+        row.chest=row.chest or r.chest
+        row.attendant=row.attendant or r.attendant
+      end
+      break
+    end
+  end
+  row.name=siteName(index)
+  db.sites[index]=row
+  db.last=index
+  writeRegistry(db)
+  print(row.name.." modem "..coords(row))
+  return row
+end
+-- Reachability is sampled independently of the saved deployment record.
+local function probe(r)
+  local box,unit,alias="unknown","unknown",nil
+  if r.chest then box=peripheral.isPresent(r.chest) and "seen" or "missing" end
+  if r.attendant then
+    unit="missing"
+    for _,name in ipairs(peripheral.getNames()) do
+      if peripheral.hasType(name,"turtle") then
+        local ok,id=pcall(peripheral.call,name,"getID")
+        if ok and id==r.attendant then
+          alias=name
+          local valid,on=pcall(peripheral.call,name,"isOn")
+          unit=valid and (on and "on" or "off") or "seen"
+          break
+        end
+      end
+    end
+  end
+  return box,unit,alias
+end
+local function showSite(r)
+  print(r.name.." / "..(r.measured and "Surveyed" or "Calculated"))
+  print("Modem     "..coords(r))
+  print("Attendant "..r.x.." "..r.attendantY.." "..r.z)
+  print("Chest     "..r.chestX.." "..r.y.." "..r.chestZ)
+  print("Scout bay "..r.parkX.." "..r.y.." "..r.parkZ)
+  print("Chunk "..r.chunkX.." "..r.chunkZ)
+  local x,z=r.chunkX*16,r.chunkZ*16
+  print("X "..x.." to "..(x+15))
+  print("Z "..z.." to "..(z+15))
+  local box,unit,alias=probe(r)
+  print((r.chest or "Chest").." "..box)
+  print("Attendant #"..(r.attendant or "?").." "..unit.." "..(alias or ""))
+end
+local function integer(value)
+  local n=tonumber(value)
+  assert(n and n%1==0,"Use whole coordinates and IDs")
+  return n
+end
+local function bindSite(row,box,id)
+  if box and box~="-" then
+    local num=box:match("^minecraft:chest_(%d+)$") or box:match("^(%d+)$")
+    assert(num and tonumber(num)~=15,"Use the forward chest number")
+    row.chest="minecraft:chest_"..num
+  end
+  if id and id~="-" then
+    row.attendant=integer(id)
+    assert(row.attendant>0 and row.attendant~=1 and row.attendant~=6,"Check attendant ID")
+  end
+end
+local function registryCommand(action,a,b,c,face,box,id)
+  assert(os.getComputerID()==6,"Run on Mining #6")
+  local db=readRegistry()
+  if action=="register" then
+    local f=assert(dirs[face],"scout register <modem X Y Z> <launch facing> [chest] [attendant ID]")
+    local origin={x=integer(a)-f[1]+f[2],z=integer(c)-f[2]-f[1],face=face}
+    local row=project(origin,integer(b))
+    row.measured=true
+    bindSite(row,box,id)
+    db.origin=db.origin or origin
+    showSite(storeSite(db,row))
+  elseif action=="origin" then
+    assert(dirs[c],"scout origin <launch X> <launch Z> <facing>")
+    db.origin={x=integer(a),z=integer(b),face=c}
+    writeRegistry(db)
+  elseif action=="bind" then
+    local row=assert(db.sites[integer(a)],"Unknown FOB number")
+    bindSite(row,b,c)
+    writeRegistry(db)
+    showSite(row)
+  elseif a then showSite(assert(db.sites[integer(a)],"Unknown FOB number"))
+  else
+    if #db.sites==0 then print("No saved FOBs") end
+    for _,r in ipairs(db.sites) do print(r.name.." "..coords(r).." #"..(r.attendant or "?")) end
+  end
+  if db.origin then print("Launch "..db.origin.x.." 77 "..db.origin.z.." "..db.origin.face) end
+end
+if cmd=="register" or cmd=="origin" or cmd=="bind" or cmd=="fobs" then
+  return registryCommand(...)
+end
 -- Controller #6 keeps the last confirmed phase while Scout leaves the wire.
-local function miningBridge()
+local function miningBridge(db)
   local clock=function() return os.epoch("utc") end
   local state={kind="mining",phase="Waiting for Scout"}
   local seen=0
+  local function savedSite(r)
+    state.site=r
+    state.phase=r.name.." saved"
+    state.chest=r.chest
+    state.y=r.y
+  end
+  if db and db.last then savedSite(db.sites[db.last]) end
+  local sampleAt
   local function publish()
+    if state.site and not state.busy and (not sampleAt or clock()-sampleAt>=5000) then
+      local r=state.site
+      local box,unit=probe(r)
+      state.phase=r.name..(box=="seen" and unit=="on" and " online" or " saved")
+      state.detail=coords(r).." / chest "..box.." / #"..(r.attendant or "?").." "..unit
+      sampleAt=clock()
+    end
     state.online=seen>0 and clock()-seen<8500
     if state.phase=="Scout docked" and not state.online then state.phase="Waiting for Scout" end
     if state.ready and (not state.online or clock()>state.untilTime) then
@@ -40,6 +190,7 @@ local function miningBridge()
       if m.action=="check" and not state.busy and type(m.ticket)=="number"
           and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74
           and clock()-seen<8500 and seen>0 then
+        sampleAt=nil
         state={kind="mining",phase="Checking kit",ticket=m.ticket,y=m.y}
         rednet.send(1,{action="check",ticket=m.ticket,y=m.y},protocol)
       elseif m.action=="launch" and state.ready and state.ticket==m.ticket
@@ -54,7 +205,7 @@ local function miningBridge()
     elseif from==1 then
       if m.kind=="dock" then
         seen=clock()
-        if not state.ticket then state.phase="Scout docked" end
+        if not state.ticket and not state.site then state.phase="Scout docked" end
         if state.phase=="Checking kit" and clock()-state.ticket>12000 then
           state.phase="Retry kit check"
         end
@@ -65,6 +216,9 @@ local function miningBridge()
           state.untilTime=clock()+60000
           state.phase=state.ready and "Kit ready" or "Kit blocked"
           state.detail=m.detail
+          if state.ready and db and db.origin then
+            state.detail="Modem "..coords(project(db.origin,state.y)).." / "..state.detail
+          end
         elseif state.busy then
           if m.kind=="depart" then
             seen=0
@@ -75,9 +229,16 @@ local function miningBridge()
             state.detail=m.detail
             state.busy=m.active
           elseif m.kind=="complete" and state.chest then
+            if state.site then
+              state.site.attendant=m.attendant
+              writeRegistry(db)
+            end
             state.phase="FOB online"
             state.finished=true
             state.detail="Attendant #"..tostring(m.attendant).." on"
+            if state.site then
+              state.detail=state.site.name.." "..coords(state.site).." / "..state.detail
+            end
             state.busy=false
           end
         end
@@ -88,6 +249,11 @@ local function miningBridge()
   local function linked(name)
     if state.busy then
       state.chest=name
+      if db and db.origin then
+        local row=project(db.origin,state.y)
+        row.ticket,row.chest=state.ticket,name
+        state.site=storeSite(db,row)
+      end
       state.phase="FOB linked"
       state.detail="Awaiting attendant"
       publish()
@@ -162,7 +328,13 @@ local function base()
   print("Ready for scout")
   if kit and os.getComputerID and os.getComputerID()==6 then print("Central #0 > Mining #6 > Scout #1") end
   local remote,src,armed=nil,nil,retry
-  local handle,linked=miningBridge()
+  local db
+  if kit and os.getComputerID()==6 then
+    db=readRegistry()
+    if db.last then print("Saved",db.sites[db.last].name,coords(db.sites[db.last])) end
+    if not db.origin then print("Set scout origin to save FOBs") end
+  end
+  local handle,linked=miningBridge(db)
   local scout,confirmed
   while not remote do
     local from,msg=rednet.receive(protocol,0.5)
