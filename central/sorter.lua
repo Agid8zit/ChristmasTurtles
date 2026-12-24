@@ -1,7 +1,8 @@
--- ChristmasTurtles sorter v3.3. Optional wired dock relay.
-local version = "Sorter v3.3"
+-- ChristmasTurtles sorter v3.4. Optional wired dock relay.
+local version = "Sorter v3.4"
 local cmd, name = ...
 local args = {...}
+local counter="sophisticatedstorage:chest_2"
 local managed=cmd=="managed"
 if managed then cmd="run" end
 local config = "/sorter.cfg"
@@ -67,6 +68,7 @@ end
 local function check()
   local used, localOnly = {}, nil
   local function add(n)
+    assert(n~=counter,"Pickup reserved. Use sorter remove "..counter)
     assert(not used[n], "Duplicate inventory: " .. n)
     used[n] = true
     local direct = sides[n] == true
@@ -230,11 +232,11 @@ local function destinations(item)
   return result
 end
 
-local function pass(preview, reorg)
+local function pass(preview, reorg, manual, filter)
   local moved, remaining, errors = 0, 0, 0
   local planned, unmatched = 0, 0
   local report = {}
-  local sources = cfg.inputs
+  local sources = manual and {manual} or cfg.inputs
   if reorg then
     sources = {}
     for _, out in ipairs(cfg.outputs) do
@@ -251,7 +253,7 @@ local function pass(preview, reorg)
       table.sort(slots)
       for _, slot in ipairs(slots) do
         local item = src.getItemDetail(slot)
-        if item then
+        if item and (not filter or item.name==filter) then
           local targets = destinations(item)
           local left = item.count
           local correct = false
@@ -297,6 +299,50 @@ local function pass(preview, reorg)
     print("Check space and filters, then preview again.")
   end
   return moved, remaining, errors
+end
+
+-- Central's collection chest is never an automatic source or destination.
+local function counterRequest(m)
+  local desk=assert(inventory(counter),"Missing "..counter)
+  if m.action=="deposit" then
+    local moved,left,errors=pass(false,false,counter,m.item)
+    return {text="Stored "..moved.." | left "..left.." | errors "..errors}
+  end
+  local totals,locations,variants={}, {}, {}
+  local function inspectBox(name)
+    local box=assert(inventory(name),"Missing "..name)
+    for slot,v in pairs(box.list()) do
+      if m.action~="get" or v.name==m.item then
+        totals[v.name]=(totals[v.name] or 0)+v.count
+        if m.action=="get" then
+          locations[#locations+1]={box=box,slot=slot,nbt=v.nbt}
+          variants[v.nbt or ""]=true
+        end
+      end
+    end
+  end
+  if m.action=="pickup" then inspectBox(counter)
+  else
+    for _,out in ipairs(cfg.outputs) do inspectBox(out.name) end
+    for _,name in ipairs(cfg.inputs) do inspectBox(name) end
+  end
+  if m.action~="get" then return {items=totals,text=m.action=="pickup" and "Pickup chest" or "Stored items"} end
+  local count=totals[m.item] or 0
+  if count<m.n then return {text="Only "..count.." available. Moved 0"} end
+  local first=next(variants)
+  if next(variants,first) then return {text="Mixed variants. Moved 0"} end
+  local moved=0
+  for _,loc in ipairs(locations) do
+    local ok,n=pcall(function()
+      local current=loc.box.getItemDetail(loc.slot)
+      if not current or current.name~=m.item or current.nbt~=loc.nbt then return 0 end
+      return loc.box.pushItems(counter,loc.slot,math.min(m.n-moved,current.count))
+    end)
+    if not ok then return {text="Confirmed "..moved..". Inspect pickup"} end
+    moved=moved+n
+    if moved==m.n then break end
+  end
+  return {text="Delivered "..moved.."/"..m.n..(moved<m.n and " | check space" or "")}
 end
 
 local function reorganize()
@@ -457,12 +503,59 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     print("Storage #4 coordinated by #5",gate.held and "held" or "ready")
     if gate.pending and not gate.held then request() end
   end
+  local lastPath="/ct-counter-last"
+  local last={request=0}
+  if managed then
+    assert(not fs.exists(lastPath..".tmp"),"Check "..lastPath..".tmp")
+    if fs.exists(lastPath) then
+      local f=assert(fs.open(lastPath,"r"))
+      last=assert(textutils.unserialize(f.readAll()))
+      f.close()
+    end
+  end
+  local function serve(m)
+    if type(m.request)~="number" then return end
+    local change=m.action=="get" or m.action=="deposit"
+    if not change and m.action~="stock" and m.action~="pickup" then return end
+    if m.item~=nil and (type(m.item)~="string" or not m.item:match("^[%w_.-]+:[%w_./-]+$")) then
+      return {text="Use an exact mod:item ID"}
+    end
+    if m.action=="get" and (not m.item or type(m.n)~="number" or m.n%1~=0 or m.n<1 or m.n>99999) then
+      return {text="Expected item and count 1-99999"}
+    end
+    if change and m.request==last.request then return last end
+    if change and (m.request<last.request or math.abs(os.epoch("utc")-m.request)>30000) then
+      return {text="Expired request. Check pickup"}
+    end
+    if busy or gate.held then return {text="Busy. Try after sorting/crafting"} end
+    busy=true
+    if change then
+      last={request=m.request,text="Interrupted. Inspect pickup"}
+      write(lastPath,last)
+    end
+    local ok,result=pcall(counterRequest,m)
+    if not ok then result={text=tostring(result):gsub("^.-:%d+: ","")} end
+    if change then
+      last.text=result.text
+      write(lastPath,last)
+      print(m.action,last.text)
+    end
+    busy=false
+    if pending then os.queueEvent("sorter_request") end
+    return result
+  end
   local function coordinate()
     if not managed then while true do os.pullEvent("sorter_unused") end end
     local protocol="ct.workshop.1"
     while true do
       local from,m=rednet.receive(protocol)
-      if from==5 and type(m)=="table" and type(m.id)=="number" then
+      if from==0 and type(m)=="table" and m.kind=="counter" then
+        local response=serve(m)
+        if response then
+          response.kind,response.request="counterResult",m.request
+          rednet.send(0,response,protocol)
+        end
+      elseif from==5 and type(m)=="table" and type(m.id)=="number" then
         if m.kind=="hold" and not busy and not gate.held and m.id>gate.id then
           gate={id=m.id,held=true,pending=pending}
           write(gatePath,gate)
@@ -505,8 +598,8 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end, function()
     while true do
-      if not pending or gate.held then os.pullEvent("sorter_request") end
-      if pending and not gate.held then
+      if not pending or gate.held or busy then os.pullEvent("sorter_request") end
+      if pending and not gate.held and not busy then
         pending = false
         busy=true
         pass(false)
