@@ -1,4 +1,4 @@
--- ChristmasTurtles FOB 0.1. Wired bay operator and mining worker.
+-- ChristmasTurtles FOB 0.2. Wired bay operator and mining worker.
 local cmd,arg=...
 local id=os.getComputerID()
 assert(turtle,"Use on a turtle")
@@ -105,7 +105,10 @@ local function recover(expected,label)
   empty()
   local name=remote(expected)
   assert(peripheral.call(name,"getLabel")==label and label and #label>0,"Label mismatch")
-  assert(not next(peripheral.call(name,"list")),"Worker must unload first")
+  -- Mining #6 requests recovery only after the worker checks all 16 slots.
+  -- Some shared turtles expose only the computer methods over the wire.
+  local unit=assert(peripheral.wrap(name),"Worker disconnected")
+  if unit.list then assert(not next(unit.list()),"Worker must unload first") end
   local storage=box(bank)
   local slots=storage.list()
   local room=false
