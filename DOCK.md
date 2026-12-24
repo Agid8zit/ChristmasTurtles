@@ -1,6 +1,23 @@
-# Shared dock | 23 December 2026
+# Shared dock | 24 December 2026
+
+## Wired controllers
+
+| Role | Computer ID | Assignment |
+|---|---:|---|
+| Central | 0 | Advanced computer for the dashboard and job coordination |
+| Storage | 4 | Sorter, inventory and dock relay |
+| Crafting | 5 | Recipe planning and Crafty coordination |
+| SCADA | Pending | Dedicated industrial controller |
+
+All three assigned computers share the wired network and floppy drive. These are CraftOS computer IDs for Rednet. Crafty is a separate turtle. Check each computer's local sides for a wired modem at startup as Scout does. Only Storage should run the sorter after the configuration transfer. Rednet connectivity and the sorter migration still need confirmation.
 
 The miner parks facing west at (-3753, 77, -603) with its deposit chest behind it. Crafty shares the dock network. The central computer sits on the wired modem. The disk drive has a floppy inserted and its front is accessible at (-3749, 76, -602). The printer and drive still need a visibility check. Keep the existing sorter routes and miner checkpoints.
+
+## Central display
+
+Central (#0) has four advanced monitor blocks arranged 2×2 and joined into one colour touchscreen. Use the combined monitor's getSize() after setting the text scale, recalculate on monitor_resize and handle monitor_touch on the selected display. Keep the computer terminal available for commands. SCADA runs on its own controller.
+
+See [Central crafting](ORDERS.md) for managed sorting, touchscreen orders and worker assignment. The standalone tests below are for checking individual devices with the controllers stopped.
 
 ## Proposed relay placement
 
