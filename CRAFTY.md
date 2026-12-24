@@ -1,4 +1,4 @@
-# Crafty 0.11 | Academy workshop
+# Crafty 0.11.1 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -56,7 +56,7 @@ crafty dock make alloy 1
 
 The first two commands only read the network. Verify the back modem reports a turtle name and the display shows chest_0 for work and chest_2 for delivery. One alloy uses two andesite and two iron nuggets. Leave room for the result. Run the last command when ready.
 
-The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, except Central's reserved pickup chest `sophisticatedstorage:chest_2`. It can use earlier results from the working chest for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
+The dock searches every numbered `minecraft:chest_N` and `sophisticatedstorage:chest_N` on the back network, except Central's pickup chest `sophisticatedstorage:chest_2` and Scout's FOB kit `minecraft:chest_15`. It can use earlier results from the working chest for the next order. Keep reserved supplies outside these chests. Other turtles and machines are skipped. No central program or Rednet listener is needed. The modem name is read each run. Chests push ingredients into the grid and the output chest pulls from slot 16.
 
 To change the destination for one order, include the batch count and chest name, for example `crafty dock plan shaft 1 minecraft:chest_6` followed by `crafty dock make shaft 1 minecraft:chest_6`. Without a matching output chest the job stops. Keep the sorter idle during transfers. If stock changes, a recipe fails or the output fills, inspect the turtle and destination before retrying. Clear any remaining items manually.
 
