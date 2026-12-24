@@ -1,10 +1,14 @@
--- ChristmasTurtles scout 0.2.1. Use an isolated, level test line.
+-- ChristmasTurtles scout 0.3. Use a level test line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra=...
 local protocol="ChristmasTurtles.scout.1"
 local modem="computercraft:wired_modem_full"
 local cable="computercraft:cable"
 local chest="minecraft:chest"
+local battery="create_connected:kinetic_battery"
+local function isCell(id)
+  return id==battery or id=="create_connected:charged_kinetic_battery"
+end
 local marker="minecraft:dirt"
 local function worker(id)
   return id=="computercraft:turtle_normal" or id=="computercraft:turtle_advanced"
@@ -18,7 +22,12 @@ local function wired(side)
 end
 local function base()
   local retry=arg=="retry"
-  assert((retry and (not extra or extra=="lamp")) or
+  local named=arg and arg:match("^minecraft:chest_%d+$")
+  if named then
+    assert(extra and extra:match("^minecraft:chest_%d+$") and extra~=arg,
+      "scout base <launch chest> <battery chest>")
+  end
+  assert(named or (retry and (not extra or extra=="lamp")) or
          (not extra and (not arg or arg=="lamp")),"scout base [retry] [lamp]")
   local side
   for _,s in ipairs(rs.getSides()) do
@@ -38,16 +47,26 @@ local function base()
   end
   local names=chests()
   local home,box
-  for _,n in ipairs(names) do
-    local inv=peripheral.wrap(n)
-    local item=singleStack(inv.list())
-    if item and worker(item.name) then
-      assert(not home,"Ambiguous launch chest")
-      home,box=n,inv
+  local known={}
+  if named then
+    assert(hub.isPresentRemote(arg) and hub.isPresentRemote(extra),"Check both chest names")
+    home,box=arg,assert(peripheral.wrap(arg))
+    local item=singleStack(box.list())
+    assert(item and worker(item.name),"Launch chest needs one stack of blank turtles")
+    for _,n in ipairs(names) do known[n]=true end
+    print("Battery chest",extra)
+  else
+    for _,n in ipairs(names) do
+      local inv=peripheral.wrap(n)
+      local item=singleStack(inv.list())
+      if item and worker(item.name) then
+        assert(not home,"Ambiguous launch chest")
+        home,box=n,inv
+      end
     end
+    assert(home,"Share a chest with one stack of turtles")
+    assert(#names==(retry and 2 or 1),"Use named chests on shared networks")
   end
-  assert(home,"Share a chest with one stack of turtles")
-  assert(#names==(retry and 2 or 1),"Use isolated line. For 2 chests use scout base retry")
   local lamp
   if arg=="lamp" or extra=="lamp" then
     for _,n in ipairs(hub.getNamesRemote()) do
@@ -63,16 +82,38 @@ local function base()
   print("Home",home)
   print("Ready for scout")
   local remote,src,armed=nil,nil,retry
+  local scout,confirmed
   while not remote do
     local from,msg=rednet.receive(protocol,0.5)
-    if msg=="ready?" and not retry then
-      armed=true
-      rednet.send(from,"ready",protocol)
+    if msg=="ready?" and not retry and (not scout or scout==from) then
+      scout,armed=from,true
+      rednet.send(from,named and {bank=extra} or "ready",protocol)
+    elseif named and scout and from==scout and msg=="verified" then
+      local found
+      for _,candidate in ipairs(chests()) do
+        if not known[candidate] then
+          if found then found=false; break end
+          found=candidate
+        end
+      end
+      local dest=found and peripheral.wrap(found)
+      if dest and not next(dest.list()) and (not confirmed or confirmed==found) then
+        confirmed=found
+        rednet.send(from,"ack",protocol)
+      else
+        print("Need exactly one new empty chest")
+        rednet.send(from,"check chest",protocol)
+      end
     end
     names=chests()
-    assert(#names<=2,"More than two chests. Stopping")
-    if armed and #names==2 and hub.isPresentRemote(home) then
-      local n=names[1]==home and names[2] or names[1]
+    local n
+    if named then
+      if confirmed and hub.isPresentRemote(confirmed) then n=confirmed end
+    else
+      assert(#names<=2,"More than two chests. Stopping")
+      if #names==2 then n=names[1]==home and names[2] or names[1] end
+    end
+    if armed and n and hub.isPresentRemote(home) then
       local inv=peripheral.wrap(n)
       if inv then
         local item,k=singleStack(inv.list())
@@ -123,6 +164,51 @@ local function save()
   local f=assert(fs.open(files[1+job.seq%2],"w"))
   f.write(textutils.serialize(job)); f.close()
 end
+-- One dedicated chest. Top row is player-cleared stock, second row is returns.
+local function cells(side,bank,load)
+  local hub=assert(peripheral.wrap(side),"Missing wired modem")
+  local me=assert(hub.getNameLocal(),"Enable modem sharing")
+  assert(hub.isPresentRemote(bank),"Battery chest offline")
+  local inv=assert(peripheral.wrap(bank),"Check battery chest name")
+  assert(inv.size()>=18,"Need two battery rows")
+  local function checkSlot(slot)
+    local v=t.getItemDetail(slot)
+    assert(not v or (isCell(v.name) and v.count==1),"Need one battery or air in slot "..slot)
+    return v
+  end
+  for _,slot in ipairs({2,14,15}) do checkSlot(slot) end
+  if load then
+    assert(not checkSlot(14),"Return used battery first")
+    for _,slot in ipairs({2,15}) do
+      if not checkSlot(slot) then
+        local stock=inv.list()
+        for i=1,9 do
+          if stock[i] and isCell(stock[i].name) then
+            assert(inv.pushItems(me,i,1,slot)==1 and checkSlot(slot),"Check battery transfer")
+            break
+          end
+        end
+      end
+      assert(checkSlot(slot),"Refill battery chest top row")
+    end
+    print("Primary and spare loaded")
+  else
+    for _,slot in ipairs({14,2,15}) do
+      if checkSlot(slot) then
+        local first=slot==15 and 1 or 10
+        local stock=inv.list()
+        for i=first,first+8 do
+          if not stock[i] then
+            assert(inv.pullItems(me,slot,1,i)==1 and not checkSlot(slot),"Check battery return")
+            break
+          end
+        end
+        assert(not checkSlot(slot),"Battery row full. Clear space.")
+      end
+    end
+    print("Batteries returned")
+  end
+end
 local function requireItem(slot,id,n)
   local item=t.getItemDetail(slot)
   assert(item and item.name==id and item.count>=n,"Slot "..slot..": need at least "..n.." "..id)
@@ -153,12 +239,12 @@ local function clear(down)
       (down and "Below: " or "Ahead: ")..b.name.." protected. Clear manually, then scout resume")
     -- Leave the equipment, dirt marker and worker slot alone.
     local slot
-    for k=9,15 do
+    for k=9,(job.spare and 13 or 15) do
       local item=t.getItemDetail(k)
       if not item then slot=slot or k
       elseif item.name==(drops[b.name] or b.name) and item.count<60 then slot=k;break end
     end
-    assert(slot,"Empty cargo slots 9-15, then scout resume")
+    assert(slot,"Empty cargo slots 9-"..(job.spare and 13 or 15)..", then scout resume")
     t.select(slot)
     local dug,why=dig()
     assert(dug,why or "Dig failed")
@@ -238,10 +324,24 @@ local function rig()
   local ok,b=t.inspect()
   assert(ok and b.name==modem,"Face forward modem from far side")
   if not b.state.peripheral then
-    assert(shell.run("rig","on","auto"),"Check rig and restore gap pose")
+    local spare=t.getItemDetail(15)
+    local retry=job.spare and spare and isCell(spare.name) and not t.getItemDetail(14)
+    local success
+    if retry then success=shell.run("rig","on","auto","spare")
+    else success=shell.run("rig","on","auto") end
+    assert(success,"Check rig and restore gap pose")
   end
   ok,b=t.inspect()
-  assert(ok and b.name==modem and b.state.peripheral,"Forward modem inactive")
+  assert(ok and b.name==modem and b.state.peripheral==true,"Forward modem inactive")
+  if job.bank then
+    sleep(0.5)
+    assert(wired("front") and peripheral.call("front","getNameLocal"),"Sharing unavailable")
+    rednet.open("front")
+    rednet.send(job.base,"verified",protocol)
+    local id,msg=rednet.receive(protocol,4)
+    assert(id==job.base and msg=="ack","Check line and new empty chest, then scout finish")
+    cells("front",job.bank,false)
+  end
 end
 -- Each token is one checkpoint. F advances at scout height, X clears
 -- the block underneath. The last loop opens the actual rig footprint.
@@ -294,8 +394,8 @@ local function execute()
   job.done=true;save()
   print("Outpost complete")
 end
-local function start(n,i)
-  job={seq=job and job.seq or 0,n=n,i=i}
+local function start(n,i,bank,baseID,spare)
+  job={bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
   save()
   execute()
 end
@@ -307,7 +407,7 @@ local function build(n,row)
   local fuel=t.getFuelLevel()
   assert(fuel=="unlimited" or fuel>=n+34-row,"Need "..(n+34-row).." fuel")
   requireItem(1,"create:deployer",1)
-  requireItem(2,"create_connected:kinetic_battery",1)
+  local bank,baseID
   requireItem(3,"minecraft:cobblestone",1)
   requireItem(4,"minecraft:redstone_torch",1)
   requireItem(6,modem,1)
@@ -319,14 +419,27 @@ local function build(n,row)
     rednet.open("bottom")
     rednet.broadcast("ready?",protocol)
     local id,msg=rednet.receive(protocol,4)
-    assert(msg=="ready","Start scout base on the wired computer")
+    if type(msg)=="table" and type(msg.bank)=="string" and msg.bank:match("^minecraft:chest_%d+$") then
+      bank,baseID=msg.bank,id
+      cells("bottom",bank,true)
+    else assert(msg=="ready","Start scout base on the wired computer") end
     print("Base ready",id)
+  end
+  local primary=t.getItemDetail(2)
+  assert(primary and isCell(primary.name),"Slot 2: need kinetic battery")
+  local spare=t.getItemDetail(15)
+  spare=spare and isCell(spare.name) and not t.getItemDetail(14)
+  if spare then
+    assert(fuel=="unlimited" or fuel>=n+50-row,"Need "..(n+50-row).." fuel with spare")
   end
   -- Row is the current distance from base. An old scout stopped before
   -- placing the cable/modem under its current square.
-  start(n,row==0 and 1 or row*2)
+  start(n,row==0 and 1 or row*2,bank,baseID,spare)
 end
-if cmd=="build" and not extra then build(tonumber(arg),0)
+if (cmd=="load" or cmd=="return") and arg and arg:match("^minecraft:chest_%d+$") then
+  assert(not job or job.done,"Finish the active build first")
+  cells("bottom",arg,cmd=="load")
+elseif cmd=="build" and not extra then build(tonumber(arg),0)
 elseif cmd=="continue" then build(tonumber(arg),tonumber(extra))
 elseif cmd=="resume" then execute()
 elseif cmd=="status" then
@@ -352,4 +465,5 @@ elseif cmd=="finish" or cmd=="receive" then
 elseif cmd=="boot" then
   boot()
   if job and not job.done and job.i==#plan(job.n) then job.done=true;save() end
-else print("scout build N | continue N row | resume | status") end
+else print("scout build N | continue N row | resume | status")
+  print("scout load | return <battery chest>") end
