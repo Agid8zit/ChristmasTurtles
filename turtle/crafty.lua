@@ -1,4 +1,6 @@
--- Crafty 0.6.4 | ChristmasTurtles
+-- Crafty 0.7 | ChristmasTurtles
+local function program(reporter,...)
+local print=reporter or print
 local cmd,key,n,amount,destination = ...
 local t = turtle
 local heated=cmd=="furnace"
@@ -167,7 +169,7 @@ local recipes = {
 }
 local grid = {1,2,3,5,6,7,9,10,11}
 local smelts={}
-if heated then
+if heated or cmd=="catalog" then
   items.a="minecraft:sand"
   items.k="minecraft:kelp"
   recipes.glass={"a        ",items.V,1,smelt=true}
@@ -177,6 +179,13 @@ if heated then
   for name,recipe in pairs(recipes) do
     if recipe.smelt then smelts[recipe[2]]=name end
   end
+end
+if cmd=="catalog" then
+  local list={}
+  for name,r in pairs(recipes) do
+    list[name]={per=r[3],heat=r.smelt or nil}
+  end
+  return list
 end
 local buffers = {16,15,14,13,12,8,4}
 -- Alternate building recipes must be selected by a player.
@@ -272,6 +281,7 @@ end
 if not r or (cmd~="make" and cmd~="plan") then
   if key then print("Unknown recipe: "..key) end
   print("crafty list | gaps")
+  print("crafty worker [furnace|reviewed]")
   print("crafty plan <recipe> [batches]")
   print("crafty make <recipe> [batches]")
   print("crafty dock scan | plan | make")
@@ -507,7 +517,7 @@ local function buildPlan(name,count,stock)
     for _,path in ipairs(paths[id]) do line("  "..path) end
   end
   local report=table.concat(lines,"\n")
-  if cmd=="plan" and textutils and textutils.pagedPrint then textutils.pagedPrint(report)
+  if cmd=="plan" and not reporter and textutils and textutils.pagedPrint then textutils.pagedPrint(report)
   else print(report) end
   if next(short) then print("Blocked. Nothing moved.") return end
   for _,step in ipairs(steps) do
@@ -723,7 +733,7 @@ local function run()
     if cmd=="make" and not empty() then print("Empty turtle first.") return end
     steps=buildPlan(key,batches,scan())
     if not steps then return end
-    if cmd=="plan" then print("Stock ready. Nothing moved.") return end
+    if cmd=="plan" then print("Stock ready. Nothing moved.") return true end
   end
   -- Recheck every step, but never expand the order again during execution.
   for _,step in ipairs(steps) do
@@ -745,6 +755,7 @@ local function run()
       end
     end
   end
+  return true
 end
 local selected=t.getSelectedSlot()
 local ok,err=pcall(run)
@@ -753,3 +764,89 @@ if not ok then
   print(tostring(err))
   print("Inspect turtle and output before retry.")
 end
+return ok and err==true
+end
+
+-- Worker mode is opt-in. The controller can select only local recipes.
+local function worker(mode)
+  local protocol="ct.workshop.1"
+  local path="/ct-craft-ticket"
+  local function save(ticket)
+    local f=assert(fs.open(path..".tmp","w"))
+    f.write(textutils.serialize(ticket))
+    f.close()
+    if fs.exists(path) then fs.delete(path) end
+    fs.move(path..".tmp",path)
+  end
+  local last={id=0}
+  assert(not fs.exists(path..".tmp"),"Check interrupted write: "..path..".tmp")
+  if fs.exists(path) then
+    local f=assert(fs.open(path,"r"))
+    last=assert(textutils.unserialize(f.readAll()),"Invalid ticket")
+    f.close()
+  end
+  if mode=="reviewed" then
+    assert(last.running,"No interrupted job")
+    save({id=last.id,ok=false,detail="Interrupted. Reviewed at turtle. Check quantities."})
+    print("Marked interrupted job stopped. Restart crafty worker.")
+    return
+  end
+  assert(not mode or mode=="furnace","crafty worker [furnace|reviewed]")
+  assert(not last.running,"Inspect interrupted order, turtle, chests and furnace. Then crafty worker reviewed")
+  assert(turtle and turtle.craft,"Equip crafting table")
+  local recipes=program(nil,"catalog")
+  if not mode then
+    for name,r in pairs(recipes) do if r.heat then recipes[name]=nil end end
+  end
+  local function ready()
+    local m=peripheral.wrap("back")
+    if not m or not m.getNameLocal or not m.getNameLocal() then return "Share back modem" end
+    for i=1,16 do if turtle.getItemCount(i)>0 then return "Empty turtle" end end
+    for _,box in ipairs(m.getNamesRemote()) do
+      if box=="sophisticatedstorage:chest_0" then return "Ready" end
+    end
+    return "No output chest"
+  end
+  assert(peripheral.getType("back")=="modem" and not peripheral.call("back","isWireless"),"Attach wired modem behind turtle")
+  rednet.open("back")
+  local function hello()
+    local ok,label=pcall(ready)
+    rednet.send(5,{kind="worker",state=ok and label or "Check dock",last=last,
+      recipes=recipes,heat=mode=="furnace"},protocol)
+  end
+  print("Crafty #"..os.getComputerID().." serving #5")
+  while true do
+    hello()
+    local from,m=rednet.receive(protocol,4)
+    if from==5 and type(m)=="table" and m.kind=="do" and type(m.id)=="number"
+        and m.id>last.id and recipes[m.key] and (m.action=="plan" or m.action=="make")
+        and type(m.n)=="number" and m.n>=1 and m.n<=999 and m.n%1==0 then
+      last={id=m.id,running=true}
+      save(last)
+      local lines={}
+      local function report(...)
+        local a={...}
+        for i=1,#a do a[i]=tostring(a[i]) end
+        local str=table.concat(a," ")
+        lines[#lines+1]=str
+        print(str)
+      end
+      print("Order "..m.key.." x"..m.n)
+      local ok,result=pcall(function()
+        local check=ready()
+        if check~="Ready" then report(check) return false end
+        return program(report,mode and "furnace" or "dock",m.action,m.key,tostring(m.n))
+      end)
+      if not ok then report(result) end
+      local detail=table.concat(lines,"\n")
+      local short=detail:match("Short [^\n]+")
+      last={id=m.id,ok=ok and result==true,detail=detail:sub(-1800),
+        summary=short or lines[#lines] or "Check worker"}
+      save(last)
+    end
+  end
+end
+local cmd,mode=...
+if cmd=="worker" then return worker(mode) end
+if cmd=="version" then print("Crafty 0.7") return end
+return program(nil,...)
