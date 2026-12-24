@@ -1,4 +1,4 @@
-# Crafty 0.9 | Academy workshop
+# Crafty 0.10 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
 
@@ -24,6 +24,25 @@ wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/cra
 crafty list
 crafty plan cable 2
 ~~~
+
+## Central's recipe book on the turtle
+
+Run `crafty sync` once to download Central's exact snapshot to `/workshop.ct`. Allow about 660 KB free after installing the script. Sync verifies the checksum and reuses a matching file. If a different book exists, move it to an unused backup name first. You can also copy Central's file to the same path on the turtle. Search works offline after installation.
+
+~~~text
+crafty sync
+crafty book
+crafty find crafting_table
+crafty book minecraft:crafting_table
+crafty dock plan minecraft:crafting_table 1
+crafty dock make minecraft:crafting_table 1 sophisticatedstorage:chest_2
+~~~
+
+Search lists recipe IDs with + for enabled and - for reference. Use the full recipe ID for an exact match. An output ID also works if it identifies a single recipe and does not name a different recipe. Book details number the grid from 1 to 9 by row and show the first ingredient choice plus the number of alternatives. Plans choose ingredients from current stock. Quantities are batches.
+
+The dock and furnace commands use Central's grid filter and matching shortcuts. Short names such as `barrel` keep their old behavior. Automatic prerequisites still use the built-in producers and supported furnace recipes. Supply other ingredients or plan them as separate orders. Keep manual transfers separate from managed jobs.
+
+Run `crafty worker furnace` to resume managed service with the furnace, or `crafty worker` without it. With the book installed, the worker checks incoming grids against enabled local recipes before pulling ingredients. Without the file, the worker can still use grids supplied by Central.
 
 ## Shared miner dock
 
