@@ -1,4 +1,4 @@
--- Crafty 0.10.1 | ChristmasTurtles
+-- Crafty 0.11 | ChristmasTurtles
 local counter="sophisticatedstorage:chest_2"
 local function normal(text)
   return text:lower():gsub("[^a-z0-9]","")
@@ -126,7 +126,7 @@ local function lookup(b,id)
   print("Try crafty find "..id)
 end
 
-local function browse(cmd,...)
+local function browse(menu,cmd,...)
   local b=catalog()
   local query=table.concat({...}," ")
   if query=="" then
@@ -143,6 +143,14 @@ local function browse(cmd,...)
   end
   if cmd=="find" then
     local term=normal(query)
+    local extra={}
+    for name,r in pairs(menu) do
+      if normal(r.out.." "..name):find(term,1,true) then
+        extra[#extra+1]=(r.heat and "Furnace " or "Craft ")..name.." -> "..r.out
+      end
+    end
+    table.sort(extra)
+    for _,line in ipairs(extra) do lines[#lines+1]=line end
     for _,r in ipairs(b.all) do
       if r.search:find(term,1,true) then describe(r) end
     end
@@ -367,6 +375,22 @@ if heated or cmd=="catalog" then
   recipes.stone={"O        ",items.S,1,smelt=true}
   recipes.drykelp={"k        ",items.L,1,smelt=true}
   recipes.charcoal={"         ","minecraft:charcoal",1,smelt=true}
+  -- Only single-output furnace routes, with explicit item IDs.
+  for _,metal in ipairs({"iron","copper","gold","zinc","platinum","aluminum","lead","nickel","silver","uranium"}) do
+    local ie=metal=="aluminum" or metal=="lead" or metal=="nickel" or metal=="silver" or metal=="uranium"
+    local ns=ie and "immersiveengineering:" or metal=="zinc" and "create:" or
+      metal=="platinum" and "createpropulsion:" or "minecraft:"
+    local ore=ie and "ore_"..metal or metal.."_ore"
+    local out=ns..(ie and "ingot_"..metal or metal.."_ingot")
+    local inputs={ns.."raw_"..metal}
+    if not ie then
+      inputs[#inputs+1]=(metal=="platinum" and ns or "create:").."crushed_raw_"..metal
+    end
+    inputs[#inputs+1]=ns..ore
+    inputs[#inputs+1]=ns.."deepslate_"..ore
+    if metal=="gold" then inputs[#inputs+1]="minecraft:nether_gold_ore" end
+    recipes[metal.."ingot"]={"         ",out,1,smelt=true,inputs=inputs}
+  end
   for name,recipe in pairs(recipes) do
     if recipe.smelt then smelts[recipe[2]]=name end
   end
@@ -374,7 +398,17 @@ end
 if cmd=="catalog" then
   local list={}
   for name,r in pairs(recipes) do
-    list[name]={per=r[3],heat=r.smelt or nil}
+    local need={}
+    for symbol in r[1]:gmatch("%S") do
+      local id=items[symbol]
+      need[id]=(need[id] or 0)+1
+    end
+    local parts={}
+    for id,n in pairs(need) do parts[#parts+1]=n.." "..id end
+    table.sort(parts)
+    local info=r.inputs and ("Choose from "..table.concat(r.inputs,", ")) or
+      name=="charcoal" and "Plain logs. Can start on logs alone." or table.concat(parts,", ")
+    list[name]={per=r[3],out=r[2],heat=r.smelt or nil,info=info}
   end
   return list
 end
@@ -465,6 +499,7 @@ if key=="casing" then
 end
 -- A book job adds one temporary root recipe. All prerequisites still
 -- use local producers. Slot digits do not overlap their ingredient symbols.
+if heated and not reporter and smelts[key] then key=smelts[key] end
 if not reporter and spec then error("Unexpected argument") end
 if reporter and spec and cache then
   spec=verifiedGrid(cache,key,spec)
@@ -682,6 +717,19 @@ local function buildPlan(name,count,stock)
     produced=produced-1
     return fuels[2]
   end
+  local function schedule(job,n,input)
+    local entry=recipes[job]
+    local step={name=job,count=n,wood=wood,input=input}
+    if entry.smelt then
+      local required=math.ceil(n/8)
+      step.fuel={}
+      while produced+(stock[fuels[1]] or 0)+(stock[fuels[2]] or 0)<required do
+        cookLogs(8,takeFuel())
+      end
+      for i=1,required do step.fuel[i]=takeFuel() end
+    end
+    steps[#steps+1]=step
+  end
   local function expand(job,n,path)
     if job=="charcoal" then
       while produced<n do
@@ -691,6 +739,24 @@ local function buildPlan(name,count,stock)
       return
     end
     local entry=recipes[job]
+    if entry.inputs then
+      -- Separate furnace loads for unlike inputs. Reserve the actual stock
+      -- and fuel for each load before permitting any transfers.
+      for _,id in ipairs(entry.inputs) do
+        local qty=math.min(stock[id] or 0,n)
+        if qty>0 then
+          reserve(id,qty)
+          schedule(job,qty,id)
+          n=n-qty
+          if n==0 then return end
+        end
+      end
+      local first=entry.inputs[1]
+      short[first]=(short[first] or 0)+n
+      paths[first]=paths[first] or {}
+      table.insert(paths[first],path.." accepts "..table.concat(entry.inputs,", "))
+      return
+    end
     active[job]=true
     local _,counts,order=layout(entry,wood)
     for _,id in ipairs(order) do
@@ -732,16 +798,7 @@ local function buildPlan(name,count,stock)
       end
     end
     active[job]=nil
-    local step={name=job,count=n,wood=wood}
-    if entry.smelt then
-      local required=math.ceil(n/8)
-      step.fuel={}
-      while produced+(stock[fuels[1]] or 0)+(stock[fuels[2]] or 0)<required do
-        cookLogs(8,takeFuel())
-      end
-      for i=1,required do step.fuel[i]=takeFuel() end
-    end
-    steps[#steps+1]=step
+    schedule(job,n)
   end
   expand(name,count,name)
   local lines={}
@@ -1116,7 +1173,7 @@ local function worker(mode)
 end
 local cmd,mode=...
 if cmd=="sync" then return sync() end
-if cmd=="book" or cmd=="find" then return browse(...) end
+if cmd=="book" or cmd=="find" then return browse(program(nil,"catalog"),...) end
 if cmd=="worker" then return worker(mode) end
-if cmd=="version" then print("Crafty 0.10.1") return end
+if cmd=="version" then print("Crafty 0.11") return end
 return program(nil,...)
