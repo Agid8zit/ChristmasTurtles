@@ -1,4 +1,4 @@
--- ChristmasTurtles workshop 1.5 | Central #0 and Crafting #5
+-- ChristmasTurtles workshop 1.6 | Central #0 and Crafting #5
 local role=os.getComputerID()
 local protocol="ct.workshop.1"
 local cmd,key,qty,target,extra=...
@@ -756,9 +756,10 @@ end
 local miningProtocol="ChristmasTurtles.scout.1"
 local function miningPanel()
   local state,stamp,y,confirm=nil,0,-10,nil
+  local selected=1
   local c=colors
   local function request(action)
-    rednet.send(6,{action=action,y=y,ticket=action=="check" and now() or state and state.ticket},miningProtocol)
+    rednet.send(6,{action=action,scout=selected,y=y,ticket=action=="check" and now() or state and state.ticket},miningProtocol)
   end
   local function open()
     confirm=nil
@@ -772,13 +773,22 @@ local function miningPanel()
   local function paint(w,h,bar,row)
     local live=state and now()-stamp<8000
     local busy=state and (state.busy or state.finished)
-    local scout=live and state.online
-    local ready=scout and state.ready and state.y==y and now()<state.untilTime
+    local roster=live and state.scouts or {}
+    local index=1
+    for i,r in ipairs(roster) do if r.id==selected then index=i end end
+    local unit=roster[index]
+    if unit and selected~=unit.id then selected,confirm=unit.id,nil end
+    local scout=live and (unit and unit.status=="Docked" or not unit and state.online)
+    local ready=scout and (state.scout or 1)==selected and state.ready and state.y==y and now()<state.untilTime
     if not ready or confirm and now()>confirm then confirm=nil end
     row(1," Central > Mining > Scout",c.blue)
     row(4," MINING #6  "..(live and "Online" or "No reply"),nil,live and c.lime or c.orange)
-    row(5," SCOUT #1   "..(not live and "Unknown" or state.finished and "At FOB" or busy and "On mission" or scout and "Docked" or "Off wire"),nil,c.lightBlue)
-    row(6," Y 77 / right modem / left",c.gray)
+    local status=not live and "Unknown" or unit and unit.status or state.finished and "At FOB"
+      or busy and "On mission" or scout and "Docked" or "Off wire"
+    bar(1,5,w," SCOUT #"..selected.."  "..status..(#roster>1 and "  >" or ""),nil,c.lightBlue,function()
+      if #roster>1 then selected,confirm=roster[index%#roster+1].id,nil end
+    end)
+    row(6,unit and unit.location or " Y 77 / right modem / left",c.gray)
     row(7," FOB modem Y "..y.."  ("..(77-y).."m)",nil,c.yellow)
     for i,d in ipairs({-10,-1,1,10}) do
       local x=math.floor((i-1)*w/4)
@@ -787,11 +797,11 @@ local function miningPanel()
           if not busy then y=math.min(74,math.max(-63,y+d)); confirm=nil end
         end)
     end
-    local same=state and (not state.y or state.y==y)
+    local same=state and (not state.y or state.y==y) and (busy or not state.ticket or state.scout==nil or state.scout==selected)
     local phase=not live and "Run scout base 15 on #6" or same and state.phase or "Check new target"
     row(10," "..phase,c.gray,c.white)
-    local text=not live and "Check wired network" or not same and "Chest 15 / Scout #1" or
-      (state.detail or (scout and "Ready for kit check" or "Run scout serve on #1"))
+    local text=not live and "Check wired network" or not same and "Chest 15 / Scout #"..selected or
+      (state.detail or (scout and "Ready for kit check" or "Run scout serve on #"..selected))
     if same and state.chest then text=state.chest.." / "..text end
     for i=0,h-15 do row(11+i,text:sub(i*w+1,(i+1)*w)) end
     if not busy then
@@ -885,7 +895,7 @@ local function screen()
         bar(1,y+1,w," "..info,nil,c.lightGray,fn)
       end
       task(5,"Craft  >", "Crafting and smelting",c.green,function() tab=4; book.reset() end)
-      task(8,"Mining  >", "Controller #6 / Scout #1",c.purple,function() tab=7; mining.open() end)
+      task(8,"Mining  >", "Controller #6 / Scouts",c.purple,function() tab=7; mining.open() end)
       task(11,"Storage  >", "Retrieve or deposit",c.blue,function() tab=5; store.open("stock") end)
       if live and h>=20 then
         row(h-3," Storage "..view.storage.." | "..#view.queue.." waiting",nil,c.lightBlue)
