@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.4. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.5. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -9,6 +9,7 @@ local battery="create_connected:kinetic_battery"
 local function isCell(id)
   return id==battery or id=="create_connected:charged_kinetic_battery"
 end
+local kitName="minecraft:chest_15"
 local marker="minecraft:dirt"
 local function worker(id)
   return id=="computercraft:turtle_normal" or id=="computercraft:turtle_advanced"
@@ -21,10 +22,12 @@ local function wired(side)
   return peripheral.getType(side)=="modem" and not peripheral.call(side,"isWireless")
 end
 local function base()
+  local kit=(arg=="15" or arg==kitName) and not extra
+  if kit then arg,extra=kitName,kitName end
   local retry=arg=="retry"
   local named=arg and arg:match("^minecraft:chest_%d+$")
   if named then
-    assert(extra and extra:match("^minecraft:chest_%d+$") and extra~=arg,
+    assert(extra and extra:match("^minecraft:chest_%d+$") and (kit or extra~=arg),
       "scout base <launch chest> <battery chest>")
   end
   assert(named or (retry and (not extra or extra=="lamp")) or
@@ -51,10 +54,12 @@ local function base()
   if named then
     assert(hub.isPresentRemote(arg) and hub.isPresentRemote(extra),"Check both chest names")
     home,box=arg,assert(peripheral.wrap(arg))
-    local item=singleStack(box.list())
-    assert(item and worker(item.name),"Launch chest needs one stack of blank turtles")
+    if not kit then
+      local item=singleStack(box.list())
+      assert(item and worker(item.name),"Launch chest needs one stack of blank turtles")
+    end
     for _,n in ipairs(names) do known[n]=true end
-    print("Battery chest",extra)
+    print(kit and "FOB kit" or "Battery chest",extra)
   else
     for _,n in ipairs(names) do
       local inv=peripheral.wrap(n)
@@ -87,7 +92,7 @@ local function base()
     local from,msg=rednet.receive(protocol,0.5)
     if msg=="ready?" and not retry and (not scout or scout==from) then
       scout,armed=from,true
-      rednet.send(from,named and {bank=extra} or "ready",protocol)
+      rednet.send(from,named and {bank=extra,kit=kit} or "ready",protocol)
     elseif named and scout and from==scout and msg=="verified" then
       local found
       for _,candidate in ipairs(chests()) do
@@ -100,6 +105,7 @@ local function base()
       if dest and not next(dest.list()) and (not confirmed or confirmed==found) then
         confirmed=found
         rednet.send(from,"ack",protocol)
+        if kit then print("Verified FOB",found,"Scout",scout) end
       else
         print("Need exactly one new empty chest")
         rednet.send(from,"check chest",protocol)
@@ -113,7 +119,7 @@ local function base()
       assert(#names<=2,"More than two chests. Stopping")
       if #names==2 then n=names[1]==home and names[2] or names[1] end
     end
-    if armed and n and hub.isPresentRemote(home) then
+    if not kit and armed and n and hub.isPresentRemote(home) then
       local inv=peripheral.wrap(n)
       if inv then
         local item,k=singleStack(inv.list())
@@ -262,6 +268,122 @@ local cobble="minecraft:cobblestone"
 local function filler(name)
   return name==cobble or name=="minecraft:cobbled_deepslate"
 end
+local charcoal="minecraft:charcoal"
+local function kitPort(side)
+  local hub=assert(peripheral.wrap(side),"Missing modem")
+  local me=assert(hub.getNameLocal(),"Enable launch modem sharing")
+  assert(hub.isPresentRemote(kitName),"Connect "..kitName)
+  return assert(peripheral.wrap(kitName)),me
+end
+local function prepareKit(side,n,needed,preview)
+  local inv,me=kitPort(side)
+  local stock=inv.list()
+  local ok=true
+  local function problem(msg)
+    print(msg)
+    ok=false
+  end
+  local moves,missing={},{}
+  local function need(slot,id,count,optional)
+    local left=count
+    for k,v in pairs(stock) do
+      if v.count>0 and v.name==id and left>0 then
+        local qty=math.min(left,v.count)
+        moves[#moves+1]={from=k,to=slot,id=id,n=qty,hash=v.nbt}
+        v.count=v.count-qty
+        left=left-qty
+      end
+    end
+    if left>0 and not optional then missing[id]=(missing[id] or 0)+left end
+    return left
+  end
+  local function total(id)
+    local count=0
+    for _,v in pairs(stock) do if v.name==id then count=count+v.count end end
+    return count
+  end
+  local attendants=0
+  for _,v in pairs(stock) do if worker(v.name) then attendants=attendants+v.count end end
+  if attendants~=1 then problem("Need one attendant, found "..attendants) end
+  for i=1,16 do
+    if t.getItemDetail(i) then problem("Empty Scout before loading");break end
+  end
+  need(1,"create:deployer",1)
+  for _,slot in ipairs({2,15}) do
+    if need(slot,"create_connected:charged_kinetic_battery",1,true)>0 then need(slot,battery,1) end
+  end
+  need(4,"minecraft:redstone_torch",1)
+  need(6,modem,1)
+  need(7,chest,1)
+  local nextSlot=9
+  local function pack(first,id,count)
+    while count>0 do
+      local slot=first or nextSlot
+      if not first then nextSlot=nextSlot+1 end
+      if slot>13 then problem("Kit exceeds cargo space");return end
+      local qty=math.min(count,64)
+      need(slot,id,qty)
+      count=count-qty
+      first=nil
+    end
+  end
+  print("Wire",total(cable),"need",n)
+  pack(5,cable,n)
+  local deep="minecraft:cobbled_deepslate"
+  local stone=math.min(n-1,math.max(1,total(cobble)))
+  print("Cover + rig",total(cobble)+total(deep),"need",n-1)
+  pack(3,cobble,stone)
+  pack(nil,deep,n-1-stone)
+  if nextSlot>13 then problem("Leave cargo space for digging") end
+  local fuel=t.getFuelLevel()
+  if fuel~="unlimited" and fuel<needed then
+    local qty=math.ceil((needed-fuel)/80)
+    print("Refuel",qty,"charcoal")
+    need(8,charcoal,qty)
+  end
+  for id,count in pairs(missing) do
+    problem("Short "..count.." "..(id==deep and "cobble or cobbled deepslate" or id))
+  end
+  if not ok then print("Blocked. Nothing moved.");return false end
+  if preview then print("Kit ready. Nothing moved.");return true end
+  for _,move in ipairs(moves) do
+    local v=inv.list()[move.from]
+    assert(v and v.name==move.id and v.nbt==move.hash and v.count>=move.n,"Kit changed")
+    assert(inv.pushItems(me,move.from,move.n,move.to)==move.n,"Kit transfer blocked")
+    local item=t.getItemDetail(move.to)
+    assert(item and item.name==move.id,"Check loaded kit")
+  end
+  if t.getItemDetail(8) then
+    t.select(8)
+    assert(t.refuel() and t.getFuelLevel()>=needed,"Check Scout fuel")
+  end
+  return true
+end
+local function returnKit()
+  local inv,me=kitPort("front")
+  for i=1,15 do
+    local v=t.getItemDetail(i)
+    if v and (isCell(v.name) or v.name=="create:deployer" or v.name=="minecraft:redstone_torch"
+      or v.name==cable or filler(v.name)) then
+      assert(inv.pullItems(me,i,v.count)==v.count,"Clear kit chest, then scout finish")
+    end
+  end
+  local held=t.getItemDetail(16)
+  if not held then
+    local src
+    for k,v in pairs(inv.list()) do
+      if worker(v.name) then
+        assert(not src and v.count==1,"Keep one attendant in kit chest")
+        src=k
+      end
+    end
+    assert(src,"Missing attendant in kit chest")
+    assert(inv.pushItems(me,src,1,16)==1,"Attendant transfer blocked")
+    held=t.getItemDetail(16)
+  end
+  assert(held and worker(held.name) and held.count==1,"Check slot 16")
+  print("Kit returned. Attendant aboard.")
+end
 local function supplies(kind)
   local count,slot=0,nil
   local function add(i,keep)
@@ -327,7 +449,12 @@ local function boot()
     if p and p.turnOn and p.getID then
       p.turnOn()
       sleep(0.5)
-      if p.isOn() then print("Worker running. ID",p.getID()); return end
+      if p.isOn() then
+        local id=p.getID()
+        print("Worker running. ID",id)
+        if job and job.kit then job.attendant=id end
+        return
+      end
     end
     sleep(0.15)
   end
@@ -344,6 +471,7 @@ local function receive()
     if item then assert(worker(item.name),"Empty slot 16 before receiving") end
     return item
   end
+  if job.kit then assert(held(),"Missing attendant in slot 16") end
   if not held() then
     local items=inv.list()
     if not next(items) and not job.sent then
@@ -390,7 +518,7 @@ local function rig()
     rednet.send(job.base,"verified",protocol)
     local id,msg=rednet.receive(protocol,4)
     assert(id==job.base and msg=="ack","Check line and new empty chest, then scout finish")
-    cells("front",job.bank,false)
+    if job.kit then returnKit() else cells("front",job.bank,false) end
   end
 end
 -- Each token is one checkpoint. F advances at scout height, X clears
@@ -467,9 +595,12 @@ local function execute()
   end
   job.done=true;save()
   print("Outpost complete")
+  if job.kit and job.attendant then
+    print("Attendant #"..job.attendant.." powered on")
+  end
 end
 local function start(n,i,bank,baseID,spare,shaftData)
-  job={shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
+  job={kit=bank==kitName and shaftData and shaftData.kit or nil,shaft=shaftData,bank=bank,base=baseID,spare=spare,seq=job and job.seq or 0,n=n,i=i}
   save()
   execute()
 end
@@ -493,6 +624,7 @@ local function build(n,row)
     rednet.open("bottom")
     rednet.broadcast("ready?",protocol)
     local id,msg=rednet.receive(protocol,4)
+    assert(type(msg)~="table" or not msg.kit,"Kit controller needs scout shaft")
     if type(msg)=="table" and type(msg.bank)=="string" and msg.bank:match("^minecraft:chest_%d+$") then
       bank,baseID=msg.bank,id
       cells("bottom",bank,true)
@@ -537,7 +669,7 @@ local function shaft(target,from,preview)
   print("Fuel",n+52+steps,"including spare")
   local wires=supplies(cable)
   local covers=supplies(cobble)
-  print("Loaded",wires,"wire",covers,"caps")
+  if cmd~="kit" then print("Loaded",wires,"wire",covers,"caps") end
   local side=sideModem()
   print("Launch modem",side or "missing")
   if offset=="left" and side then
@@ -545,34 +677,42 @@ local function shaft(target,from,preview)
     else print("Face modem, left, forward,") end
     print(side=="right" and "right, down" or "right, dig forward, right, down")
   end
-  if preview then return end
+  if preview then
+    if cmd=="kit" then prepareKit(assert(side,"Need side modem"),n,n+52+steps,true) end
+    return
+  end
   assert(not job or job.done,"Use scout resume or scout status")
   assert(shell.resolveProgram("rig"),"Install rig.lua first")
   assert(side,"Need one full wired modem beside Scout")
   assert(peripheral.call(side,"getNameLocal"),"Enable sharing on the launch modem")
-  local fuel=t.getFuelLevel()
-  assert(fuel=="unlimited" or fuel>=n+52+steps,"Refuel before descending")
-  requireItem(1,"create:deployer",1)
-  requireItem(3,cobble,1)
-  requireItem(4,"minecraft:redstone_torch",1)
-  requireItem(5,cable,1)
-  requireItem(6,modem,1)
-  requireItem(7,chest,1)
-  requireItem(8,marker,1)
-  assert(wires>=n,"Add cable in slots 9-13")
-  assert(covers>=n-2,"Add cobble or cobbled deepslate in 9-13")
-  assert(not t.getItemDetail(14) and not t.getItemDetail(16),"Clear slots 14 and 16")
   rednet.open(side)
   rednet.broadcast("ready?",protocol)
   local id,msg=rednet.receive(protocol,4)
   assert(type(msg)=="table" and type(msg.bank)=="string" and msg.bank:match("^minecraft:chest_%d+$"),
-    "Start scout base with launch and battery chest names")
-  cells(side,msg.bank,true)
+    "Run scout base 15 on the controller")
+  if msg.kit then
+    assert(msg.bank==kitName,"Unexpected kit chest")
+    if not prepareKit(side,n,n+52+steps,false) then return end
+  else
+    local fuel=t.getFuelLevel()
+    assert(fuel=="unlimited" or fuel>=n+52+steps,"Refuel before descending")
+    requireItem(1,"create:deployer",1)
+    requireItem(3,cobble,1)
+    requireItem(4,"minecraft:redstone_torch",1)
+    requireItem(5,cable,1)
+    requireItem(6,modem,1)
+    requireItem(7,chest,1)
+    requireItem(8,marker,1)
+    assert(wires>=n,"Add cable in slots 9-13")
+    assert(covers>=n-2,"Add cobble or cobbled deepslate in 9-13")
+    assert(not t.getItemDetail(14) and not t.getItemDetail(16),"Clear slots 14 and 16")
+    cells(side,msg.bank,true)
+  end
   print("Base",id,"Modem",side)
-  start(n,1,msg.bank,id,true,{turn=turns[side],approach=approach,from=from,target=target})
+  start(n,1,msg.bank,id,true,{kit=msg.kit,turn=turns[side],approach=approach,from=from,target=target})
 end
-if cmd=="shaft" or cmd=="plan" then
-  shaft(tonumber(arg),tonumber(extra or "77"),cmd=="plan")
+if cmd=="shaft" or cmd=="plan" or cmd=="kit" then
+  shaft(tonumber(arg),tonumber(extra or "77"),cmd~="shaft")
 elseif (cmd=="load" or cmd=="return") and arg and arg:match("^minecraft:chest_%d+$") then
   assert(not job or job.done,"Finish the active build first")
   local side=wired("bottom") and "bottom" or assert(sideModem(),"Need launch modem")
@@ -609,5 +749,5 @@ elseif cmd=="boot" then
   boot()
   if job and not job.done and job.i==#plan(job.n) then job.done=true;save() end
 else print("scout build N | continue N row | resume | status")
-  print("scout plan | shaft <Y> [start Y] [side]")
+  print("scout plan | kit | shaft <Y> [start Y] [side]")
   print("scout load | return <battery chest>") end
