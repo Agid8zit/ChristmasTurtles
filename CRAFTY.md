@@ -1,6 +1,8 @@
-# Crafty 0.6.4 | Academy workshop
+# Crafty 0.7 | Academy workshop
 
 The first student makes supplies for [Scout](SCOUT.md) and [Rig](RIG.md). Run orders at the turtle. Choose the wired dock or the original two-chest bench. Neither needs GPS or movement fuel.
+
+For Central #0, Storage #4, Crafting #5 and multiple docked workers, see [Central crafting](ORDERS.md). The commands below remain available for standalone use.
 
 ## Set up Copper
 
@@ -18,7 +20,7 @@ exit()
 
 ~~~text
 label set Copper
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/24f154b8bc7b8e1231cdc72529ae559a8ce5346b/turtle/crafty.lua crafty.lua
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/crafty.lua crafty.lua
 crafty list
 crafty plan cable 2
 ~~~
