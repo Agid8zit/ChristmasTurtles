@@ -1,7 +1,9 @@
--- ChristmasTurtles sorter v3.2. Optional wired dock relay.
-local version = "Sorter v3.2"
+-- ChristmasTurtles sorter v3.3. Optional wired dock relay.
+local version = "Sorter v3.3"
 local cmd, name = ...
 local args = {...}
+local managed=cmd=="managed"
+if managed then cmd="run" end
 local config = "/sorter.cfg"
 local cfg = {inputs={}, outputs={}, trigger="back"}
 local sides = {}
@@ -424,11 +426,56 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     print("Listening on "..relay.." top")
   end
   print("Waiting for rising signal on " .. cfg.trigger)
+  local gate={id=0}
+  local gatePath="/ct-sort-gate"
   local pending = false
   local function request()
     if pending then return end
     pending=true
+    if gate.held then gate.pending=true; write(gatePath,gate) end
     os.queueEvent("sorter_request")
+  end
+  -- A managed sorter acknowledges a hold only between passes. Persist
+  -- the fence across reboots, and reject delayed requests for old jobs.
+  local busy=false
+  if managed then
+    assert(os.getComputerID()==4,"Run managed sorter on Storage #4")
+    assert(not fs.exists(gatePath..".tmp"),"Check interrupted storage gate write")
+    if fs.exists(gatePath) then
+      local f=assert(fs.open(gatePath,"r"))
+      gate=assert(textutils.unserialize(f.readAll()))
+      f.close()
+    end
+    local wired=false
+    for _,side in ipairs(redstone.getSides()) do
+      if peripheral.getType(side)=="modem" and not peripheral.call(side,"isWireless") then
+        rednet.open(side)
+        wired=true
+      end
+    end
+    assert(wired,"Attach a wired modem")
+    print("Storage #4 coordinated by #5",gate.held and "held" or "ready")
+    if gate.pending and not gate.held then request() end
+  end
+  local function coordinate()
+    if not managed then while true do os.pullEvent("sorter_unused") end end
+    local protocol="ct.workshop.1"
+    while true do
+      local from,m=rednet.receive(protocol)
+      if from==5 and type(m)=="table" and type(m.id)=="number" then
+        if m.kind=="hold" and not busy and not gate.held and m.id>gate.id then
+          gate={id=m.id,held=true,pending=pending}
+          write(gatePath,gate)
+          print("Craft hold",m.id)
+        elseif m.kind=="release" and gate.held and m.id==gate.id then
+          gate={id=m.id,pending=pending or gate.pending}
+          write(gatePath,gate)
+          print("Craft released")
+          if gate.pending then pending=true; os.queueEvent("sorter_request") end
+        end
+        rednet.send(5,{kind="storage",id=gate.id,held=gate.held or false,busy=busy},protocol)
+      end
+    end
   end
   local function watchRelay()
     if not relay then while true do os.pullEvent("sorter_unused") end end
@@ -458,13 +505,16 @@ elseif cmd=="preview" or cmd=="once" or cmd=="run" then
     end
   end, function()
     while true do
-      if not pending then os.pullEvent("sorter_request") end
-      if pending then
+      if not pending or gate.held then os.pullEvent("sorter_request") end
+      if pending and not gate.held then
         pending = false
+        busy=true
         pass(false)
+        busy=false
+        if gate.pending then gate.pending=nil; write(gatePath,gate) end
       end
     end
-  end,watchRelay)
+  end,watchRelay,coordinate)
 else
   print(version..": sorter setup [wired input]")
   print("Optional chest IDs: rocks minerals organic misc")
@@ -472,6 +522,7 @@ else
   print("sorter forget mod:item | sorter taught")
   print("sorter reorg [preview|apply]")
   print("sorter scan | show | preview | once | run")
+  print("sorter managed relay [name] for #4")
   print("sorter dock | run relay [name]")
   print("sorter input <name>")
   print("sorter output <name> <rules...>")
