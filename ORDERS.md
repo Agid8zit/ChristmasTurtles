@@ -1,4 +1,4 @@
-# Central crafting | Workshop 1.3
+# Central crafting | Workshop 1.4
 
 Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting #5 maintains a queue, picks a docked turtle and coordinates with Storage #4. Each turtle runs its own Crafty planner against current stock. Central can go offline once #5 accepts a request. SCADA, the miners and the FOBs are independent.
 
@@ -6,7 +6,7 @@ Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting 
 
 Keep all machines loaded. Use a trusted network. Rednet IDs are routing checks, not authentication. Stop earlier copies with Ctrl+T while idle. Install under these new filenames once. For an update, back up an existing destination before downloading. Keep the configuration and job files.
 
-**Upgrading from 1.0 or 1.1**
+**Upgrading to 1.4**
 
 Wait for the queue and every active order to finish. Stop the dashboard, controller, sorter and workers with Ctrl+T in their respective tabs. On #0 and #5, rename orders.lua to an unused backup such as orders-old.lua. Then use the commands below. Keep the configuration, state files and existing /workshop.ct.
 
@@ -30,15 +30,15 @@ orders
 **Each crafting turtle** needs a crafting table upgrade and an empty inventory. Enable sharing on its own back modem. Workers need the main chests, sophisticatedstorage:chest_0 for ingredients and sophisticatedstorage:chest_2 for delivery. Use the turtle's CraftOS computer ID for assignment. Its shared inventory name such as turtle_0 is separate.
 
 ~~~text
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/crafty.lua crafty101.lua
-crafty101 sync
-crafty101 dock scan
-crafty101 worker
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/crafty.lua crafty11.lua
+crafty11 sync
+crafty11 dock scan
+crafty11 worker
 ~~~
 
-Run `crafty101 sync` once per turtle for local search, planning and grid verification. See [Crafty](CRAFTY.md) for disk space and usage. Central and both controllers can stay on their current Workshop 1.3 setup.
+Run `crafty11 sync` once per turtle for local search, planning and grid verification. See [Crafty](CRAFTY.md) for disk space and usage. Update both #0 and #5 to Workshop 1.4 and each worker to Crafty 0.11. Storage #4 needs no change. Reuse the existing workshop.ct files.
 
-For a worker with a dedicated wired furnace, check `crafty101 furnace scan`, select a furnace if needed with `crafty101 furnace use 0` and run `crafty101 worker furnace` instead. That worker can smelt prerequisites and offers glass, stone, drykelp and charcoal. Keep the furnace empty and clear of hoppers. Use the same worker mode after a restart.
+For a worker with a dedicated wired furnace, check `crafty11 furnace scan`, select a furnace if needed with `crafty11 furnace use 0` and run `crafty11 worker furnace` instead. That worker can smelt prerequisites and offers glass, stone, drykelp, charcoal and supported ingots. Keep the furnace empty and clear of hoppers. Use the same worker mode after a restart.
 
 **Central #0** needs the joined advanced monitor. The dashboard runs in a background tab, leaving the terminal available.
 
@@ -60,13 +60,15 @@ wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/wo
 
 Allow about 710 KB free on Central for the program and catalog. The other four tabs work without the catalog.
 
-1. On the Orders home screen choose **Craft**. **Book** also opens the browser directly. **Mining** reserves a page for the future controller. **Storage** opens the pickup and deposit controls. **Worker recipes & furnace** opens the previous shortcut list. **0 Vanilla** is first. The remaining 117 recipe namespaces are alphabetical. Tap a mod, or use **All** to search across mods. Use the arrows by the selected name to change mods. **Mods** returns to the index.
-2. Tap **Search** to open a touch keyboard. Filter the index by mod name or exact index number. Inside a mod, type a recipe ID, item name or Crafty key. Spaces and underscores are interchangeable. **Clear** removes the filter, **Done** hides the keyboard. Changing mods clears the filter.
+1. On the Orders home screen choose **Craft**. The **Craft** tab opens the browser directly. **Mining** reserves a page for the future controller. **Storage** opens the pickup and deposit controls. **0 Vanilla** is first. The remaining 117 recipe namespaces are alphabetical. Tap a mod, or use **All** to search across mods. Use the arrows by the selected name to change mods. **Mods** returns to the index.
+2. Tap **Search** to open a touch keyboard. Search the index for an item, a mod name or an exact mod number. Inside a mod, type a recipe ID, item name or Crafty key. Spaces and underscores are interchangeable. **Clear** removes the filter, **Done** hides the keyboard. Changing mods clears the filter.
 3. For physical typing, focus the Orders tab on Central and tap Search. Type or paste, use Backspace and press Enter. From a separate shell tab on Central, `orders find mechanical press` searches the selected mod or all mods from the index. Run `orders find` alone to clear. The dashboard must be running on that same computer.
 4. Tap a recipe to see its ID, output count, shape and numbered ingredients. Read shaped slots across each row. A dash marks an empty slot. Tap any occupied slot to inspect all item alternatives. Special recipes can have dynamic results or incomplete details.
 5. A green **+** marks a recipe eligible for planning. Tap the recipe, then **Plan x1** to check one batch without moving anything or **Craft >** to choose batches and a worker. On the order form tap Plan for a revised check. Tap Make and CONFIRM to start production. Use Queue or `orders report` on #0 to inspect the result. A plan checks stock but cannot test server acceptance without loading the grid.
 
-The bundled snapshot has 9,518 records. The menu enables 8,218 candidates, including 43 local Crafty shortcuts. The other 8,175 use a temporary recipe sent through #5 to Crafty 0.10.1. They have ordinary crafting serializers and no recorded alternative-output overlap in this dump. This filter does not guarantee a successful craft. Special, ambiguous and other excluded recipes stay visible as references. The separate worker shortcut list retains the manual recipes, including sticks and cogwheels. Those two have possible overlaps. Test unfamiliar recipes one batch at a time.
+Search **charcoal** or **iron ingot** on the initial Craft screen. Choose the **[Furnace]** result to smelt from available inputs. Choose a separate grid row for a specific conversion like unpacking a block. Furnace rows require an online turtle running `crafty11 worker furnace`. They disappear after the controller expires the last capable worker. Check the furnace connection with `crafty11 furnace scan` before starting the worker. For a mixed crew, select a furnace worker for grid jobs that may need smelted ingredients.
+
+The bundled snapshot has 9,518 records. The snapshot enables 8,218 candidates, including 43 local Crafty shortcuts. The other 8,175 use a temporary recipe sent through #5 to Crafty 0.11. They have ordinary crafting serializers and no recorded alternative-output overlap in this dump. This filter does not guarantee a successful craft. Special, ambiguous and other excluded recipes stay visible as references. Connected turtles add furnace operations and remaining manual recipes, including sticks and cogwheels, directly to Craft. Those two have possible overlaps. Test unfamiliar recipes one batch at a time.
 
 For book grids, the worker selects available item alternatives and can produce prerequisites from its local recipe set. It does not recursively search the whole book. Each position uses one material across the requested batches. The worker skips tagged stacks for book grids, checks the expected output and stops if the turtle has leftovers. Check the turtle before retrying recipes with buckets, tools or other returned containers.
 
@@ -74,7 +76,7 @@ For a changed catalog, rebuild with `python tools/workshop.py` from the reposito
 
 ## Pickup and deposits at Central
 
-The chest in front of Central must be shared as `sophisticatedstorage:chest_2` on the same wired network as #4 and each Crafty turtle. Check with `sorter34 scan` and `crafty101 dock scan`. Keep it out of the sorter's input and output lists. If previously assigned, run `sorter34 remove sophisticatedstorage:chest_2` once. The miner still uses chest_0.
+The chest in front of Central must be shared as `sophisticatedstorage:chest_2` on the same wired network as #4 and each Crafty turtle. Check with `sorter34 scan` and `crafty11 dock scan`. Keep it out of the sorter's input and output lists. If previously assigned, run `sorter34 remove sophisticatedstorage:chest_2` once. The miner still uses chest_0.
 
 Use **Store** on Central. **Stock** totals items in the configured sorter outputs and inputs. Search, select an item, choose a quantity in individual items and confirm Retrieve. **Pickup** lists the contents of chest_2. Select a type to deposit all of that type or choose Deposit ALL to sort the entire contents, including any uncollected orders. Both touchscreen operations require confirmation. Tap Refresh after transfers or manual changes.
 
@@ -92,7 +94,7 @@ The final command sorts everything in the pickup chest using the existing rules 
 
 ## First order
 
-Allow several seconds for registration. Check Crew for Storage Ready and a Ready turtle. Select Orders, then Worker recipes & furnace. Select alloy, leave the batch count at one and tap Plan. Check Queue for the result. For a detailed report, run `orders report` on Central. A plan never moves items or reserves stock. Make followed by CONFIRM within seven seconds starts a new order and rechecks stock. The Worker button cycles through Auto and available IDs.
+Allow several seconds for registration. Check Crew for Storage Ready and a Ready turtle. Choose Craft and search for andesite alloy. Select the recipe and tap Plan x1. Check Queue for the result. For a detailed report, run `orders report` on Central. A plan never moves items or reserves stock. Make followed by CONFIRM within seven seconds starts a new order and rechecks stock. The Worker button cycles through Auto and available IDs.
 
 The equivalent terminal commands on #0 are below. Wait for the plan to finish before deciding whether to make the item.
 
@@ -117,7 +119,7 @@ The controller accepts up to 20 waiting jobs. It starts one at a time on this sh
 
 - **Offline** means check wired connections, programs and loaded chunks. #5 waits for #4 in managed mode. A crew entry can go quiet during a long operation. Check the turtle before assuming a stall.
 - **Holding** waits for #4. **Assigned** waits for the selected turtle. **Releasing** waits for Storage to confirm the hold is clear. Restart missing programs on their original computers. A lost reply must never trigger a replacement order on another turtle.
-- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty101 worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
+- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty11 worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
 - Keep /ct-orders on #5, /ct-sort-gate on #4 and /ct-craft-ticket on each turtle together with their original computer IDs. They prevent replay and preserve holds. An interrupted .tmp write requires inspection. Do not clear state or swap worker IDs to force a retry. If hardware is lost during an assignment, stop production and reconcile the order manually.
 
 No startup files are installed. Restart the respective commands after reboot. The touchscreen does not dispatch miners.
