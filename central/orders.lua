@@ -1,4 +1,4 @@
--- ChristmasTurtles workshop 1.0 | Central #0 and Crafting #5
+-- ChristmasTurtles workshop 1.1 | Central #0 and Crafting #5
 local role=os.getComputerID()
 local protocol="ct.workshop.1"
 local cmd,key,qty,target,extra=...
@@ -231,6 +231,230 @@ local function console()
   until now()>=untilAt
   print("No confirmation. Check orders status before retry.")
 end
+-- The book is data only. The controller still accepts only worker keys.
+local function normal(text)
+  return text:lower():gsub("[^a-z0-9]","")
+end
+local function loadBook()
+  local f=assert(fs.open("/workshop.ct","r"),"Missing /workshop.ct")
+  local data=f.readAll()
+  f.close()
+  local nextLine=data:gmatch("[^\r\n]+")
+  local total,num,dict,sets=nextLine():match("^CTB1 (%d+) (%d+) (%d+) (%d+)$")
+  assert(total,"Wrong catalog format")
+  local items,groups,mods,all={},{},{},{}
+  local prev=""
+  for i=1,tonumber(dict) do
+    local n,tail=nextLine():match("^(%d+) (.+)$")
+    prev=prev:sub(1,tonumber(n))..tail
+    items[i]=prev
+  end
+  for i=1,tonumber(sets) do
+    groups[#items+i]=nextLine()
+  end
+  local mod
+  for line in nextLine do
+    if line:sub(1,1)=="@" then
+      local ns=line:sub(2)
+      local label=#mods==0 and "Vanilla" or ns
+      mod={ns=ns,label=label,index=#mods,rows={},search=normal(label..ns).." "..#mods}
+      mods[#mods+1]=mod
+    else
+      local i,n,shape,alias,id,slots=line:match("^(%d+) (%d+) (%S+) (%S+) (%S+) ?(.*)$")
+      local out=assert(items[tonumber(i)])
+      local rid=id=="=" and out or mod.ns..":"..id
+      local label=(out=="minecraft:air" and rid or out):match(":(.+)$")
+      local r={id=rid,out=out,n=tonumber(n),shape=shape,alias=alias,slots=slots,
+        label=label:gsub("_"," "),search=normal(out).." "..normal(rid).." "..normal(alias)}
+      mod.rows[#mod.rows+1]=r
+      all[#all+1]=r
+    end
+  end
+  assert(#all==tonumber(total) and #mods==tonumber(num) and mods[1].ns=="minecraft","Incomplete catalog")
+  return {items=items,groups=groups,mods=mods,all=all}
+end
+
+local function browser()
+  local book,problem,mod,recipe,slot
+  local search,editing,page,detailPage="",false,1,1
+  local results,filter
+  local function open()
+    if book then return true end
+    local ok,value=pcall(loadBook)
+    if ok then book=value else problem=tostring(value) end
+    return ok
+  end
+  local function change(text)
+    search=text:lower():sub(1,50)
+    results=nil
+    page=1
+  end
+  local function choose(m)
+    mod=m
+    recipe,slot=nil,nil
+    editing=false
+    change("")
+  end
+  local function find(text)
+    if not open() then return end
+    if not mod then choose("all") end
+    recipe,slot=nil,nil
+    editing=false
+    change(text)
+  end
+  local function input(event,a)
+    if not editing then return false end
+    if event=="char" or event=="paste" then change(search..a:gsub("[%c]",""))
+    elseif event=="key" and a==keys.backspace then change(search:sub(1,-2))
+    elseif event=="key" and (a==keys.enter or a==keys.escape) then editing=false
+    elseif event=="key" and a==keys.delete then change("")
+    else return false end
+    return true
+  end
+  local c=colors
+  local function paint(w,h,bar,row,live,view,selectOrder)
+    if not open() then
+      row(5," Catalog unavailable",nil,c.orange)
+      row(7,problem)
+      row(9," Install /workshop.ct")
+      return
+    end
+    local function section(y,i,total,label,bg,fn)
+      local start=math.floor((i-1)*w/total)
+      bar(start+1,y,math.floor(i*w/total)-start,label,bg,c.white,fn)
+    end
+    local function pager(y,current,pages,set)
+      section(y,1,3," < Prev",c.blue,function() set(math.max(1,current-1)) end)
+      section(y,2,3," "..current.."/"..pages,c.gray)
+      section(y,3,3," Next >",c.blue,function() set(math.min(pages,current+1)) end)
+    end
+    if recipe then
+      local r=recipe
+      local function back()
+        if slot then slot=nil else recipe=nil end
+        detailPage=1
+      end
+      section(3,1,3," < Back",c.blue,back)
+      bar(math.floor(w/3)+1,3,w-math.floor(w/3)," "..r.shape.."  x"..r.n,c.gray)
+      local y=4
+      local function wrap(text,fg)
+        for i=1,#text,w do row(y,text:sub(i,i+w-1),nil,fg); y=y+1 end
+      end
+      if slot then
+        wrap("Slot "..slot.index.." / choices",c.yellow)
+        local lines={}
+        for i,v in ipairs(slot.ids) do
+          local label=i.." "..v
+          for j=1,#label,w do lines[#lines+1]=label:sub(j,j+w-1) end
+        end
+        local size=h-y
+        local pages=math.max(1,math.ceil(#lines/size))
+        detailPage=math.min(detailPage,pages)
+        for i=1,size do
+          local v=lines[(detailPage-1)*size+i]
+          if v then row(y+i-1,v) end
+        end
+        pager(h,detailPage,pages,function(n) detailPage=n end)
+        return
+      end
+      wrap(r.out=="minecraft:air" and "Dynamic result" or r.out,c.yellow)
+      if r.id~=r.out then wrap(r.id,c.lightBlue) end
+      local slots={}
+      for id in r.slots:gmatch("%d+") do slots[#slots+1]=tonumber(id) end
+      local title=r.shape:find("!") and "Special | inspect in game" or
+        r.shape=="s" and "Shapeless | tap ingredient" or
+        r.shape=="?" and "Custom | inspect in game" or "Row order | tap ingredient"
+      row(y,title,c.gray); y=y+1
+      local size=math.max(1,h-y-1)
+      local pages=math.max(1,math.ceil(#slots/size))
+      detailPage=math.min(detailPage,pages)
+      for i=1,size do
+        local index=(detailPage-1)*size+i
+        local id=slots[index]
+        if not id then break end
+        local choices={}
+        if book.groups[id] then
+          for a in book.groups[id]:gmatch("%d+") do choices[#choices+1]=book.items[tonumber(a)] end
+        elseif id>0 then choices[1]=book.items[id] end
+        local first=choices[1] and choices[1]:gsub("^minecraft:","") or "---"
+        local label=#choices>1 and ("["..#choices.."] ") or ""
+        bar(1,y+i-1,w," "..index.." "..label..first,nil,id==0 and c.gray or c.white,
+          id>0 and function() slot={index=index,ids=choices}; detailPage=1 end or nil)
+      end
+      if pages>1 then pager(h-1,detailPage,pages,function(n) detailPage=n end) end
+      local linked=live and view.recipes[r.alias]
+      if linked and linked.per==r.n then
+        bar(1,h,w," Open order > "..r.alias,c.green,nil,function() selectOrder(r.alias) end)
+      else
+        row(h,r.alias=="-" and " Reference only" or " Worker recipe unavailable",c.gray)
+      end
+      return
+    end
+    local label=mod=="all" and "All mods" or mod and (mod.index.." "..mod.label) or "Select mod"
+    bar(1,3,7," Mods",c.blue,nil,function() choose(nil) end)
+    bar(8,3,5," All",mod=="all" and c.cyan or c.gray,nil,function() choose("all") end)
+    if mod and mod~="all" then
+      bar(13,3,w-18," "..label,c.purple,nil,function() choose(nil) end)
+      bar(w-5,3,3," < ",c.blue,nil,function() choose(book.mods[(mod.index-1)%#book.mods+1]) end)
+      bar(w-2,3,3," > ",c.cyan,nil,function() choose(book.mods[(mod.index+1)%#book.mods+1]) end)
+    else
+      bar(13,3,w-12," "..label,c.purple,nil,function() choose(nil) end)
+    end
+    local src=not mod and book.mods or mod=="all" and book.all or mod.rows
+    if not results or filter~=src then
+      results,filter={},src
+      local q=normal(search)
+      local index=not mod and tonumber(search)
+      for _,r in ipairs(src) do
+        if (index and r.index==index) or (not index and (q=="" or r.search:find(q,1,true))) then
+          results[#results+1]=r
+        end
+      end
+    end
+    local field=search~="" and search:sub(-(w-10)) or (mod and "Search items" or "Search mods")
+    bar(1,4,w-7," "..field..(editing and "_" or ""),editing and c.cyan or c.gray,nil,function() editing=not editing end)
+    bar(w-6,4,7," Clear",c.red,nil,function() change("") end)
+    local bottom=h-(editing and 5 or 0)
+    local size=bottom-6
+    local pages=math.max(1,math.ceil(#results/size))
+    page=math.min(page,pages)
+    row(5," "..#results..(mod and " recipes  + orderable" or " mods  |  0 Vanilla"),nil,c.lightBlue)
+    for i=1,size do
+      local r=results[(page-1)*size+i]
+      if not r then break end
+      local bg=i%2==0 and c.gray or c.black
+      if not mod then
+        local tail=tostring(#r.rows)
+        local title=" "..r.index.." "..r.label
+        bar(1,i+5,w,title:sub(1,w-#tail-1)..string.rep(" ",math.max(1,w-#title-#tail))..tail,
+          bg,c.white,function() choose(r) end)
+      else
+        local link=live and view.recipes[r.alias]
+        local ready=link and link.per==r.n
+        local tail=r.n>1 and " x"..r.n or ""
+        local title=(ready and "+ " or "  ")..r.label
+        if mod=="all" then title=title.." / "..r.id:match("^[^:]+") end
+        bar(1,i+5,w,title:sub(1,w-#tail)..tail,bg,ready and c.lime or c.white,
+          function() recipe=r; editing=false; detailPage=1 end)
+      end
+    end
+    if #results==0 then row(6," No matches. Tap Clear.",nil,c.orange) end
+    pager(bottom,page,pages,function(n) page=n end)
+    if editing then
+      for i,letters in ipairs({"1234567890","qwertyuiop","asdfghjkl","zxcvbnm"}) do
+        for j=1,#letters do
+          local ch=letters:sub(j,j)
+          section(bottom+i,j,#letters," "..ch,j%2==0 and c.gray or c.blue,function() change(search..ch) end)
+        end
+      end
+      section(h,1,3," Space",c.blue,function() change(search.." ") end)
+      section(h,2,3," Del",c.gray,function() change(search:sub(1,-2)) end)
+      section(h,3,3," Done",c.green,function() editing=false end)
+    end
+  end
+  return {paint=paint,input=input,find=find}
+end
+
 local function screen()
   local name=key
   if not name then
@@ -246,6 +470,7 @@ local function screen()
   mon.setTextScale(0.5)
   local c=colors
   local view,stamp,buttons,notice=nil,0,{},"Waiting for Crafting #5"
+  local book=browser()
   local tab,page,selected,count,worker=1,1,"alloy",1,nil
   local confirm,pending,lastTouch
   local function submit(action)
@@ -273,12 +498,22 @@ local function screen()
     if w<26 or h<17 then row(1,"Need 26 x 17 display") return end
     local live=view and now()-stamp<=8000
     row(1,live and " CENTRAL  /  CRAFTING  #5" or " CRAFTING #5 OFFLINE",live and c.blue or c.red)
-    if not live then row(3," Waiting for controller...") return end
-    for i,title in ipairs({" Orders"," Queue"," Crew"}) do
-      local x=math.floor((i-1)*w/3)
-      bar(x+1,2,math.floor(i*w/3)-x,title,tab==i and c.cyan or c.gray,c.white,
+    for i,title in ipairs({"Orders"," Queue"," Crew"," Book"}) do
+      local x=math.floor((i-1)*w/4)
+      bar(x+1,2,math.floor(i*w/4)-x,title,tab==i and c.cyan or c.gray,c.white,
         function() tab=i; page=1; confirm=nil end)
     end
+    if tab==4 then
+      book.paint(w,h,bar,row,live,view,function(alias)
+        selected,count,tab,page,confirm=alias,1,1,1,nil
+        local before=0
+        for k in pairs(view.recipes) do if k<alias then before=before+1 end end
+        page=1+math.floor(before/((h-11)*2))
+        notice="Check quantity, then Plan"
+      end)
+      return
+    end
+    if not live then row(3," Waiting for controller...") return end
     local active=view.active
     row(3,active and (" "..active.phase.." "..describe(active)) or (" Storage "..view.storage.." | "..#view.queue.." queued"),nil,c.lightBlue)
     local latest=view.history[1]
@@ -356,7 +591,10 @@ local function screen()
       elseif b.kind=="ack" and pending and b.request==pending then
         pending=nil; notice=b.text; draw()
       end
-    elseif event=="monitor_touch" and a==name and (not lastTouch or now()-lastTouch>250) then
+    elseif event=="ct_book_search" then
+      tab=4; confirm=nil; book.find(a); draw()
+    elseif tab==4 and book.input(event,a) then draw()
+    elseif event=="monitor_touch" and a==name and (not lastTouch or now()-lastTouch>(tab==4 and 80 or 250)) then
       lastTouch=now()
       for _,btn in ipairs(buttons) do
         if d==btn.y and b>=btn.x and b<=btn.right then btn.fn(); draw(); break end
@@ -369,6 +607,11 @@ local function screen()
       if not view or now()-stamp>8000 then confirm=nil; draw(); send(5,{kind="view?"}) end
     end
   end
+end
+if role==0 and cmd=="find" then
+  os.queueEvent("ct_book_search",table.concat({...}," ",2))
+  print("Sent search to the running Orders tab.")
+  return
 end
 assert(role==0 or role==5,"Use #0 Central or #5 Crafting")
 connect()
