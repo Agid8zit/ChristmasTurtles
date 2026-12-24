@@ -1,4 +1,12 @@
-# Scout 0.9 — forward dock field notes
+# Scout 0.10 — forward dock field notes
+
+## Scout check-ins
+
+Run `scout base 15` on Mining #6. On a Scout already parked against the shared FOB modem, run `scout checkin 1` for FOB-01. The number selects a saved site. Without it, #6 tries the last completed job's attendant ID. Wait for the receipt. No movement or kit is required. Central deployments check in automatically. Use `scout serve` only at the surface launch position.
+
+Mining remembers Rednet sender IDs and labels in the existing FOB registry. Scouts without a label get `Scout-<ID>`. Give each turtle a unique label before pickup. If you rename one, check in again. Tap the Scout row in Central's Mining panel to cycle through registered IDs. The selected Scout must be serving to check a kit. Each approval belongs to one Scout. Keep one launch per listener session.
+
+A FOB name is a reported location while connected, without GPS verification. Mining checks shared turtle IDs and, for missing Scouts, wired chests and barrels every five seconds while polled. Stored shows a chest and slot. Where item details omit the computer ID, matching uses the registered label on a turtle item. A different turtle with the same label can fool this check. Duplicate matches show Ambiguous. Off wire alone cannot confirm pickup. Remove stored Scouts from the kit chest before loading a new attendant.
 
 ## Persistent FOB records on Mining #6
 
@@ -14,7 +22,7 @@ For Central-dispatched vertical missions with a configured origin, #6 saves the 
 
 ## Water and lava on vertical missions
 
-Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.9, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.9 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
+Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.10, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.10 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
 
 On each descent Scout records whether it dug the block it entered. When leaving that cell, Scout replaces a mined block with cobblestone or cobbled deepslate. A pre-existing open room stays open, even when Scout mined rock alongside it for the cable. The kit check still budgets for solid ground all the way down.
 
