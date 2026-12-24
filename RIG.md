@@ -9,6 +9,10 @@ Tested in creative with CC:Tweaked 1.122.0, Create 6.0.10 and Create: Connected 
 * A Deployer in Use mode toggled sharing. A Creative Motor worked on the bench. The portable battery replaced it. Charge the battery with shaft power and no redstone. Local settings give 64 RPM and 2,048 SU capacity. One Deployer at that speed needs 256 SU.
 * The first Deployer pointed upward because placement used the floor. Temporary cobblestone provides a horizontal face. Timed pulses were unreliable. Automatic mode watches the modem's [getNameLocal()](https://tweaked.cc/peripheral/modem.html#getNameLocal) and verifies the final block state after cleanup.
 
+## Scout spare battery
+
+Scout 0.3 calls `rig on auto spare` when equipped with a spare. Use single batteries in slots 2 and 15 and leave 14 empty. Allow 32 movement fuel for both rig attempts. The rig prints the placed battery level before and after operation. It can try the spare once after normal cleanup if the modem still reports sharing off. Mechanical errors require inspection. A battery level alone never counts as successful activation.
+
 ## Bench setup
 
 Use a mining turtle with 16 or more fuel. Face the full modem from one block away. Attach a chest to the far side. Clear two blocks behind the turtle and two to its right, including overhead room. Use a solid floor and disconnect other power sources.
