@@ -4,6 +4,9 @@ local mode,duration,extra=...
 local t=assert(turtle,"Run on a mining turtle")
 local modem="computercraft:wired_modem_full"
 local parts={"create:deployer","create_connected:kinetic_battery","minecraft:cobblestone"}
+local function matches(k,id)
+  return id==parts[k] or (k==2 and id=="create_connected:charged_kinetic_battery")
+end
 local right={north="east",east="south",south="west",west="north"}
 local function check(id)
   local ok,b=t.inspect()
@@ -27,7 +30,7 @@ local function take(k)
   t.select(k)
   assert(t.dig())
   local item=t.getItemDetail(k)
-  assert(item and item.name==parts[k],"Check recovered part "..k)
+  assert(item and matches(k,item.name),"Check recovered part "..k)
 end
 local function turnR() assert(t.turnRight()) end
 local function turnL() assert(t.turnLeft()) end
@@ -90,7 +93,7 @@ local function switched(before,source)
 end
 local function run()
   local auto=duration=="auto"
-  assert(not extra and (mode=="on" or mode=="off" or
+  assert((not extra or (extra=="spare" and mode=="on" and auto)) and (mode=="on" or mode=="off" or
          (mode=="fit" and (auto or not duration)) or (mode=="status" and not duration)),
          "rig status | fit [auto] | on/off [auto|seconds]")
   local pulse=auto and 0 or tonumber(duration or "1.2")
@@ -113,7 +116,7 @@ local function run()
   end
   for k,id in ipairs(parts) do
     local item=t.getItemDetail(k)
-    assert(item and item.name==id and item.count>=1,"Slot "..k..": need "..id)
+    assert(item and matches(k,item.name) and item.count>=1,"Slot "..k..": need "..id)
   end
   -- Positive X is right of the starting pose, positive Z is behind.
   turnR(); turnR()
@@ -158,6 +161,7 @@ local function run()
     if not ok then error(err,0) end
     sleep(0.4)
   end
+  if auto then print("Recovered level",check(parts[2]).level) end
   take(2)
   move()
   if auto and aligned and b.power==0 then turnR() end
@@ -171,6 +175,19 @@ local function run()
     assert(before==after,"Sharing changed during dry run")
     print("Fit OK. No pulse sent.")
   else
+    if extra=="spare" and not after then
+      -- Only retry a completed pulse after cleanup and a verified gap pose.
+      local spare=t.getItemDetail(15)
+      assert(spare and matches(2,spare.name) and spare.count==1 and not t.getItemDetail(14)
+        and t.getItemDetail(2).count==1,"Check spare and slots 2,14,15")
+      t.select(2)
+      assert(t.transferTo(14,1),"Cannot park primary")
+      t.select(15)
+      assert(t.transferTo(2,1),"Cannot load spare")
+      extra=nil
+      print("Still off. Trying spare once.")
+      return run()
+    end
     assert(after==(mode=="on"),"No change. Check charge, target and timing")
     print("Verified")
   end
