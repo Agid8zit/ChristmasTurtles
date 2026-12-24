@@ -30,12 +30,15 @@ orders
 **Each crafting turtle** needs a crafting table upgrade and an empty inventory. Enable sharing on its own back modem. Workers need the main chests, sophisticatedstorage:chest_0 for ingredients and sophisticatedstorage:chest_2 for delivery. Use the turtle's CraftOS computer ID for assignment. Its shared inventory name such as turtle_0 is separate.
 
 ~~~text
-wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/crafty.lua crafty09.lua
-crafty09 dock scan
-crafty09 worker
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/crafty.lua crafty10.lua
+crafty10 sync
+crafty10 dock scan
+crafty10 worker
 ~~~
 
-For a worker with a dedicated wired furnace, check `crafty09 furnace scan`, select a furnace if needed with `crafty09 furnace use 0` and run `crafty09 worker furnace` instead. That worker can smelt prerequisites and offers glass, stone, drykelp and charcoal. Keep the furnace empty and clear of hoppers. Use the same worker mode after a restart.
+Run `crafty10 sync` once per turtle for local search, planning and grid verification. See [Crafty](CRAFTY.md) for disk space and usage. Central and both controllers can stay on their current Workshop 1.3 setup.
+
+For a worker with a dedicated wired furnace, check `crafty10 furnace scan`, select a furnace if needed with `crafty10 furnace use 0` and run `crafty10 worker furnace` instead. That worker can smelt prerequisites and offers glass, stone, drykelp and charcoal. Keep the furnace empty and clear of hoppers. Use the same worker mode after a restart.
 
 **Central #0** needs the joined advanced monitor. The dashboard runs in a background tab, leaving the terminal available.
 
@@ -63,7 +66,7 @@ Allow about 710 KB free on Central for the program and catalog. The other four t
 4. Tap a recipe to see its ID, output count, shape and numbered ingredients. Read shaped slots across each row. A dash marks an empty slot. Tap any occupied slot to inspect all item alternatives. Special recipes can have dynamic results or incomplete details.
 5. A green **+** marks a recipe eligible for planning. Tap the recipe, then **Plan x1** to check one batch without moving anything or **Craft >** to choose batches and a worker. On the order form tap Plan for a revised check. Tap Make and CONFIRM to start production. Use Queue or `orders report` on #0 to inspect the result. A plan checks stock but cannot test server acceptance without loading the grid.
 
-The bundled snapshot has 9,518 records. The menu enables 8,218 candidates, including 43 local Crafty shortcuts. The other 8,175 use a temporary recipe sent through #5 to Crafty 0.9. They have ordinary crafting serializers and no recorded alternative-output overlap in this dump. This filter does not guarantee a successful craft. Special, ambiguous and other excluded recipes stay visible as references. The separate worker shortcut list retains the manual recipes, including sticks and cogwheels. Those two have possible overlaps. Test unfamiliar recipes one batch at a time.
+The bundled snapshot has 9,518 records. The menu enables 8,218 candidates, including 43 local Crafty shortcuts. The other 8,175 use a temporary recipe sent through #5 to Crafty 0.10. They have ordinary crafting serializers and no recorded alternative-output overlap in this dump. This filter does not guarantee a successful craft. Special, ambiguous and other excluded recipes stay visible as references. The separate worker shortcut list retains the manual recipes, including sticks and cogwheels. Those two have possible overlaps. Test unfamiliar recipes one batch at a time.
 
 For book grids, the worker selects available item alternatives and can produce prerequisites from its local recipe set. It does not recursively search the whole book. Each position uses one material across the requested batches. The worker skips tagged stacks for book grids, checks the expected output and stops if the turtle has leftovers. Check the turtle before retrying recipes with buckets, tools or other returned containers.
 
@@ -71,7 +74,7 @@ For a changed catalog, rebuild with `python tools/workshop.py` from the reposito
 
 ## Pickup and deposits at Central
 
-The chest in front of Central must be shared as `sophisticatedstorage:chest_2` on the same wired network as #4 and each Crafty turtle. Check with `sorter34 scan` and `crafty09 dock scan`. Keep it out of the sorter's input and output lists. If previously assigned, run `sorter34 remove sophisticatedstorage:chest_2` once. The miner still uses chest_0.
+The chest in front of Central must be shared as `sophisticatedstorage:chest_2` on the same wired network as #4 and each Crafty turtle. Check with `sorter34 scan` and `crafty10 dock scan`. Keep it out of the sorter's input and output lists. If previously assigned, run `sorter34 remove sophisticatedstorage:chest_2` once. The miner still uses chest_0.
 
 Use **Store** on Central. **Stock** totals items in the configured sorter outputs and inputs. Search, select an item, choose a quantity in individual items and confirm Retrieve. **Pickup** lists the contents of chest_2. Select a type to deposit all of that type or choose Deposit ALL to sort the entire contents, including any uncollected orders. Both touchscreen operations require confirmation. Tap Refresh after transfers or manual changes.
 
@@ -114,7 +117,7 @@ The controller accepts up to 20 waiting jobs. It starts one at a time on this sh
 
 - **Offline** means check wired connections, programs and loaded chunks. #5 waits for #4 in managed mode. A crew entry can go quiet during a long operation. Check the turtle before assuming a stall.
 - **Holding** waits for #4. **Assigned** waits for the selected turtle. **Releasing** waits for Storage to confirm the hold is clear. Restart missing programs on their original computers. A lost reply must never trigger a replacement order on another turtle.
-- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty09 worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
+- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty10 worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
 - Keep /ct-orders on #5, /ct-sort-gate on #4 and /ct-craft-ticket on each turtle together with their original computer IDs. They prevent replay and preserve holds. An interrupted .tmp write requires inspection. Do not clear state or swap worker IDs to force a retry. If hardware is lost during an assignment, stop production and reconcile the order manually.
 
 No startup files are installed. Restart the respective commands after reboot. The touchscreen does not dispatch miners.
