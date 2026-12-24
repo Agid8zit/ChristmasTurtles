@@ -1,0 +1,389 @@
+-- ChristmasTurtles FOB 0.1. Wired bay operator and mining worker.
+local cmd,arg=...
+local id=os.getComputerID()
+assert(turtle,"Use on a turtle")
+local path="/startup/ct_fob.lua"
+local function install(role)
+  assert(role=="worker" or role=="attendant","fob install worker|attendant")
+  assert(fs.exists("/fob.lua"),"Save as /fob.lua")
+  assert(not fs.exists("/startup") or fs.isDir("/startup"),"Existing startup file")
+  local hook='if os.getComputerID()=='..id..' then shell.run("/fob.lua","'..role..'") end'
+  if fs.exists(path) then
+    local f=assert(fs.open(path,"r"))
+    local old=f.readAll()
+    f.close()
+    assert(old==hook,"Different startup. Check "..path)
+  else
+    fs.makeDir("/startup")
+    local f=assert(fs.open(path,"w"))
+    f.write(hook)
+    f.close()
+  end
+  if not os.getComputerLabel() then os.setComputerLabel((role=="worker" and "Scout-" or "FOB-A-")..id) end
+  print("Installed",role,os.getComputerLabel())
+end
+if cmd=="install" then return install(arg) end
+
+-- Attendant parks on the modem facing the empty block above the worker.
+local t=turtle
+local protocol="ChristmasTurtles.scout.1"
+local bank="minecraft:chest_15"
+local input="sophisticatedstorage:chest_0"
+local function send(m) rednet.send(6,m,protocol) end
+local function port(side)
+  local m=peripheral.wrap(side)
+  assert(m and m.getNameLocal and not m.isWireless(),"Need wired modem "..side)
+  return assert(m.getNameLocal(),"Enable modem sharing")
+end
+local function workerItem(v)
+  return v and (v.name=="computercraft:turtle_normal" or v.name=="computercraft:turtle_advanced")
+end
+local function empty()
+  for i=1,16 do assert(t.getItemCount(i)==0,"Empty slot "..i) end
+end
+local function fuel(n)
+  local f=t.getFuelLevel()
+  return f=="unlimited" or f>=n
+end
+local function under()
+  local ok,b=t.inspectDown()
+  assert(ok and workerItem(b),"No turtle below")
+  local p=peripheral.wrap("bottom")
+  assert(p and p.getID,"Cannot read turtle ID")
+  return p.getID(),p
+end
+local function visit(fn)
+  port("bottom")
+  assert(fuel(2),"Attendant needs two moves")
+  assert(t.forward())
+  sleep(0.25)
+  local ok,value=pcall(fn)
+  local home,why=t.back()
+  assert(home,"Step back onto modem manually: "..tostring(why))
+  sleep(0.5)
+  port("bottom")
+  rednet.open("bottom")
+  assert(ok,tostring(value))
+  return value
+end
+local function verify(expected)
+  for i=1,4 do
+    if not t.detect() then
+      local actual=visit(function()
+        local ok,num=pcall(under)
+        return ok and num or false
+      end)
+      if actual==expected then return actual end
+    end
+    assert(t.turnRight())
+  end
+  error("No clear step over #"..expected)
+end
+local function box(name)
+  local p=peripheral.wrap(name)
+  assert(p and p.list and p.pullItems,"Missing "..name)
+  return p
+end
+local function remote(expected)
+  local hub=peripheral.wrap("bottom")
+  for _,name in ipairs(hub.getNamesRemote()) do
+    if peripheral.hasType(name,"turtle") then
+      local ok,num=pcall(hub.callRemote,name,"getID")
+      if ok and num==expected then return name end
+    end
+  end
+  error("Worker off wire")
+end
+local function ship(label)
+  local me=port("bottom")
+  local v=t.getItemDetail(1,true)
+  assert(workerItem(v) and v.displayName==label,"Check recovered item in slot 1")
+  assert(box(bank).pullItems(me,1,1)==1,"Clear kit chest, then retry shipping")
+  assert(t.getItemCount(1)==0,"Check slot 1")
+end
+local function recover(expected,label)
+  empty()
+  local name=remote(expected)
+  assert(peripheral.call(name,"getLabel")==label and label and #label>0,"Label mismatch")
+  assert(not next(peripheral.call(name,"list")),"Worker must unload first")
+  local storage=box(bank)
+  local slots=storage.list()
+  local room=false
+  for i=1,storage.size() do if not slots[i] then room=true end end
+  assert(room,"Free a slot in kit chest")
+  verify(expected)
+  t.select(1)
+  visit(function()
+    local actual,p=under()
+    assert(actual==expected and p.getLabel()==label,"Wrong bay turtle")
+    if p.list then assert(not next(p.list()),"Worker no longer empty") end
+    assert(t.digDown())
+    assert(workerItem(t.getItemDetail(1)),"Check recovered drop")
+  end)
+  ship(label)
+end
+
+local function deploy(m)
+  empty()
+  assert(fuel(2),"Fuel attendant")
+  local me=port("bottom")
+  local inv=box(bank)
+  local slot
+  for k,v in pairs(inv.list()) do
+    if workerItem(v) and inv.getItemDetail(k).displayName==m.label then
+      assert(not slot and v.count==1,"Duplicate label")
+      slot=k
+    end
+  end
+  assert(slot,"Worker missing")
+  t.select(1)
+  assert(inv.pushItems(me,slot,1,1)==1,"Transfer blocked")
+  local item=t.getItemDetail(1,true)
+  assert(workerItem(item) and item.displayName==m.label,"Verify slot 1")
+  visit(function()
+    assert(not t.detectDown(),"Bay occupied")
+    assert(t.placeDown())
+    sleep(0.5)
+    local actual,p=under()
+    assert(actual==m.worker,"Unexpected ID. Check bay")
+    p.turnOn()
+  end)
+end
+local function runBay()
+  port("bottom")
+  rednet.open("bottom")
+  local last,action=0,nil
+  while true do
+    send({kind="bay",calibrated=fs.exists("/ct-bay")})
+    local from,m=rednet.receive(protocol,3)
+    if from==6 and type(m)=="table" and m.kind=="bayOrder" and (m.ticket>last or (m.ticket==last and (action=='deploy' or action=='verify') and m.action=='recover')) then
+      last,action=m.ticket,m.action
+      local ok,err=pcall(function()
+        if m.action=="verify" then
+          verify(m.worker)
+        elseif m.action=="recover" then
+          recover(m.worker,m.label)
+          local f=assert(fs.open("/ct-bay","w"))
+          f.write(tostring(id)); f.close()
+        elseif m.action=="deploy" then
+          assert(fs.exists("/ct-bay"),"Test bay first")
+          deploy(m)
+        else error("Unknown operation") end
+      end)
+      print(m.action,ok,err or "")
+      send({kind="bayResult",ticket=last,ok=ok,detail=tostring(err or m.action)})
+      if not ok then return end
+    end
+  end
+end
+
+local function orient()
+  for i=1,4 do
+    local ok,b=t.inspect()
+    if ok and b.name=="computercraft:wired_modem_full" then
+      t.turnRight(); t.turnRight()
+      sleep(0.4)
+      port("back")
+      rednet.open("back")
+      return
+    end
+    assert(t.turnRight())
+  end
+  error("Need the shared FOB modem beside me")
+end
+local function transfer()
+  local me=port("back")
+  local loot,kit=box(input),box(bank)
+  local held=0
+  local moved=0
+  for i=1,16 do
+    local v=t.getItemDetail(i)
+    if v then
+      assert(not workerItem(v),"Remove turtle cargo first")
+      local stone=v.name=="minecraft:cobblestone" or v.name=="minecraft:cobbled_deepslate"
+      local supply=(stone and held<3) or v.name=="minecraft:charcoal" or v.name=="minecraft:coal"
+      if supply and stone then held=held+1 end
+      local n=(supply and kit or loot).pullItems(me,i,v.count)
+      if not supply then moved=moved+n end
+      if n<v.count then
+        if moved>0 then send({kind="loot"}) end
+        error("Clear "..(supply and bank or input))
+      end
+    end
+  end
+  if moved>0 then send({kind="loot"}) end
+  t.select(1)
+end
+local function provision(n)
+  local me,kit=port("back"),box(bank)
+  local function take(k,v,count,slot)
+    assert(kit.pushItems(me,k,count,slot)==count,"Kit changed")
+    assert(t.getItemDetail(slot).name==v.name,"Wrong supply")
+  end
+  local need=math.min(t.getFuelLimit()=="unlimited" and 20000 or t.getFuelLimit(),2*n+256)
+  assert(need>=2*n+32,"Access route too long")
+  for k,v in pairs(kit.list()) do
+    if not fuel(need) and (v.name=="minecraft:charcoal" or v.name=="minecraft:coal") then
+      take(k,v,math.min(v.count,math.ceil((need-t.getFuelLevel())/80)),16)
+      t.select(16);assert(t.refuel())
+    end
+  end
+  assert(fuel(need),"Restock fuel in chest 15")
+  for k,v in pairs(kit.list()) do
+    if v.name=="minecraft:cobblestone" or v.name=="minecraft:cobbled_deepslate" then
+      for i=1,3 do
+        local item=t.getItemDetail(i)
+        if (not item or item.name==v.name) and t.getItemSpace(i)>0 then
+          local qty=math.min(t.getItemSpace(i),v.count)
+          take(k,v,qty,i)
+          v.count=v.count-qty
+          if v.count==0 then break end
+        end
+      end
+    end
+  end
+  assert(t.getItemCount(1)>0,"Supply cobble in chest 15")
+  for k,v in pairs(kit.list()) do
+    if v.name=="minecraft:charcoal" or v.name=="minecraft:coal" then
+      take(k,v,math.min(32,v.count),4)
+      break
+    end
+  end
+  t.select(1)
+end
+local function work(m)
+  local route=m.route
+  local dx,dy,dz={[0]=0,1,0,-1,0,0},{[0]=0,0,0,0,1,-1},{[0]=1,0,-1,0,0,0}
+  local x,y,z=-m.rx,-m.ry,-m.rz
+  local function key(a,b,c) return a..","..b..","..c end
+  local open={[key(x,y,z)]=true}
+  local function offset(d) return x+dx[d],y+dy[d],z+dz[d] end
+  for i=1,#route do
+    x,y,z=offset(tonumber(route:sub(i,i)))
+    open[key(x,y,z)]=true
+  end
+  assert(x==0 and y==0 and z==0,"Bad route")
+  local function protect(a,c)
+    a,c=a+m.rx,c+m.rz
+    return (a==0 and c==-1) or (a==1 and c==-1) or (a==0 and c==-2)
+  end
+  local function passage(a,b,c)
+    return open[key(a,b,c)] or protect(a,c) or (a==-m.rx and c==-m.rz and b==1-m.ry)
+  end
+  local face=0
+  local function aim(d)
+    if d<4 then
+      while face~=d do assert(t.turnRight());face=(face+1)%4 end
+    end
+    return d==4 and "Up" or d==5 and "Down" or ""
+  end
+  local function travel(home)
+    t.select(1)
+    if not home then x,y,z=-m.rx,-m.ry,-m.rz end
+    for i=1,#route do
+      local index=home and #route-i+1 or i
+      local d=tonumber(route:sub(index,index))
+      if home then d=({[0]=2,3,0,1,5,4})[d] end
+      local tail=aim(d)
+      local move=d==4 and t.up or d==5 and t.down or t.forward
+      local moved=false
+      for retry=1,64 do
+        local ok,b=t["inspect"..tail]()
+        if not ok or b.name=="minecraft:water" or b.name=="minecraft:lava" then
+          if move() then moved=true; break end
+        else
+          local falling=b.name:find("sand$") or b.name=="minecraft:gravel"
+          assert((not home or falling) and not b.name:match("^computercraft:") and not b.name:find("chest")
+            and not b.name:find("barrel") and not b.name:find("spawner") and not b.name:find("furnace")
+            and not b.name:match("^create:") and not b.name:match("^ae2:") and not peripheral.isPresent(d==4 and "top" or d==5 and "bottom" or "front"),"Access blocked by "..b.name)
+          assert(t.getItemCount(16)==0,"Access inventory full")
+          assert(t["dig"..tail]())
+          if falling then sleep(0.4) end
+        end
+        sleep(0.1)
+      end
+      assert(moved,"Access blocked")
+      x,y,z=offset(d)
+      if not home then
+        for side=0,5 do
+          if not passage(offset(side)) then
+            local suffix=aim(side)
+            local ok,b=t["inspect"..suffix]()
+            if ok and (b.name=="minecraft:water" or b.name=="minecraft:lava") then
+              local placed=false
+              for k=1,16 do
+                local item=t.getItemDetail(k)
+                if item and (item.name=="minecraft:cobblestone" or item.name=="minecraft:cobbled_deepslate") then
+                  t.select(k)
+                  if t["place"..suffix]() then placed=true;break end
+                end
+              end
+              assert(placed,"Cannot seal access leak")
+            end
+          end
+        end
+      end
+    end
+    aim(0)
+    t.select(1)
+    if home then sleep(0.5);port("back");rednet.open("back") end
+  end
+  local link={x=m.x,y=m.y,z=m.z,face=m.face,action=m.job[1],route=route,
+    path="/ct-work-"..m.site.."-"..key(m.x,m.y,m.z).."-"..m.face,
+    open=passage,protect=protect,travel=travel,docked=function()return port("back") end,
+    provision=function()provision(#route) end,unload=function()transfer() end}
+  if link.action=="resume" then
+    local latest
+    for _,ext in ipairs({"-a","-b"}) do
+      local path=link.path..ext
+      if fs.exists(path) then
+        local f=fs.open(path,"r");local v=textutils.unserialize(f.readAll());f.close()
+        if not latest or latest.seq<v.seq then latest=v end
+      end
+    end
+    assert(latest and (latest.mode=="park" or latest.mode=="start") and not latest.pending,"Only resume parked jobs")
+  end
+  local miner=assert(loadfile("/miner.lua",nil,_ENV))
+  local done,why=miner(link,table.unpack(m.job,2))
+  assert(done,why or "Check Miner version or status")
+end
+
+local function runWorker()
+  local found=false
+  for _,side in ipairs({"left","right","front","back"}) do
+    local p=peripheral.wrap(side)
+    if p and p.getNameLocal and not p.isWireless() then rednet.open(side);found=true end
+  end
+  assert(found,"Need FOB modem")
+  local label=assert(os.getComputerLabel(),"Run fob install worker")
+  print("Worker #"..id,label)
+  local last=0
+  while true do
+    send({kind="worker",label=label})
+    local from,m=rednet.receive(protocol,3)
+    if from==6 and type(m)=="table" and m.kind=="workOrder" and m.ticket>last and m.label==label then
+      last=m.ticket
+      local ok,err=pcall(function()
+        orient()
+        transfer()
+        if m.job then
+          send({kind="working",ticket=last})
+          work(m)
+          transfer()
+        end
+        empty()
+      end)
+      print(ok and "Ready for recovery" or tostring(err))
+      send({kind="workResult",ticket=last,ok=ok,detail=tostring(err or "ready")})
+      return
+    end
+  end
+end
+if cmd=="test" then
+  local n=verify(assert(tonumber(arg),"fob test <worker ID>"))
+  print("Verified bay above #"..n..". No digging.")
+elseif cmd=="ship" then
+  ship(assert(arg,"fob ship <label>"))
+elseif cmd=="attendant" then runBay()
+elseif cmd=="worker" then runWorker()
+else print("fob install worker|attendant / test ID / worker / attendant") end
