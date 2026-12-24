@@ -1,5 +1,19 @@
 # Turtle Academy and ChristmasOS
 
+## Local attendant startup test
+
+Use the deployed attendant's own terminal above the forward modem. Check `id` against the attendant ID shown at Central. Leave Scout #1 and Mining #6 running as they are. Use a clean startup environment. A startup disk on a visible drive can take priority over local startup.
+
+~~~text
+wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/turtle/attendant.lua /attendant.lua
+attendant install
+reboot
+~~~
+
+The installer creates a small ID-specific file at `/startup/ct_attendant.lua`. It refuses to overwrite a different hook and leaves existing startup scripts in place. After reboot look for **STARTUP OK**, the attendant ID, remaining fuel, inventory occupancy, the bottom modem name, kit chest visibility and Scout visibility. Run `attendant status` to check again after the wired network settles. The attendant returns to the shell. It cannot move, mine or ship a turtle in this version. Use `attendant remove` to remove its own startup hook.
+
+The standard remote deployment leaves the attendant on top of the modem and Scout beside it one block lower. They are diagonal. **No computer in front** can be normal even with Scout on the wire. Before any future recovery test, verify the two computer IDs, ensure the target inventory is empty, and establish a face-to-face pickup position.
+
 ## Design notebook — 23 December 2026
 
 The Academy is a proposed physical school where a newly crafted turtle receives a name, learns a trade and demonstrates it before assignment. The first classroom will be a crafting bench. Each role should remain useful before headquarters is built.
