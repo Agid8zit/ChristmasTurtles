@@ -1,6 +1,6 @@
 # Central orders | Workshop 1.7
 
-See [wired mining operations](SCOUT.md#wired-mining-operations) for the installer, bay test, worker recall, dispatch by site or XYZ, return fuel and loot sorting. Run `orders fleet` from the Central shell for status.
+See [wired mining operations](SCOUT.md#wired-mining-operations) for per-machine downloads, the bay test, worker recall, dispatch by site or XYZ, return fuel and loot sorting. Run `orders fleet` from the Central shell for status.
 
 Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting #5 maintains a queue, picks a docked turtle and coordinates with Storage #4. Each turtle runs its own Crafty planner against current stock. Central can go offline once #5 accepts a request. SCADA, the miners and the FOBs are independent.
 
