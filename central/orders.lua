@@ -1,4 +1,4 @@
--- ChristmasTurtles workshop 1.3 | Central #0 and Crafting #5
+-- ChristmasTurtles workshop 1.4 | Central #0 and Crafting #5
 local role=os.getComputerID()
 local protocol="ct.workshop.1"
 local cmd,key,qty,target,extra=...
@@ -55,7 +55,7 @@ local function controller()
     if fs.exists(path) then fs.delete(path) end
     fs.move(path..".tmp",path)
   end
-  local workers,recipes={},{}
+  local workers={}
   local storage,seen="Offline",0
   local function roster()
     local list={}
@@ -68,6 +68,21 @@ local function controller()
     end
     table.sort(list,function(a,b) return a.id<b.id end)
     return list
+  end
+  local function available()
+    local menu={}
+    for _,entry in ipairs(roster()) do
+      for name,r in pairs(workers[entry.id].recipes) do
+        if type(name)=="string" and name:match("^%w+$") and type(r)=="table" and valid(r.per,64)
+            and (not r.heat or entry.heat) then
+          if not menu[name] or type(r.out)=="string" then
+            menu[name]={per=r.per,heat=r.heat,out=type(r.out)=="string" and r.out or nil,
+              info=type(r.info)=="string" and r.info or nil}
+          end
+        end
+      end
+    end
+    return menu
   end
   local function snapshot(full)
     local recent={}
@@ -83,7 +98,7 @@ local function controller()
     end
     local waiting={}
     for i,q in ipairs(state.queue) do waiting[i]=brief(q) end
-    local m={kind="view",workers=roster(),recipes=recipes,active=brief(state.active),
+    local m={kind="view",workers=roster(),recipes=available(),active=brief(state.active),
       queue=waiting,history=recent,storage=now()-seen<9000 and storage or "Offline"}
     send(0,m)
   end
@@ -97,14 +112,14 @@ local function controller()
         for i,j in ipairs(state.queue) do
           if j.id==m.id then table.remove(state.queue,i); reply="Cancelled #"..j.id; break end
         end
-      elseif (m.spec and not validSpec(m)) or (not m.spec and not recipes[m.key]) or not (m.action=="plan" or m.action=="make")
+      elseif (m.spec and not validSpec(m)) or (not m.spec and not available()[m.key]) or not (m.action=="plan" or m.action=="make")
         or not valid(m.n,999) or (m.target~=nil and not valid(m.target,2147483647)) then
         reply="Unknown order. Check worker and recipe."
       elseif #state.queue>=20 then reply="Queue full"
       else
         local eligible=false
         for id,w in pairs(workers) do
-          if (not m.target or m.target==id) and supports(w,m) then eligible=true end
+          if now()-w.at<13000 and (not m.target or m.target==id) and supports(w,m) then eligible=true end
         end
         if not eligible then reply="No matching turtle"
         else
@@ -175,11 +190,6 @@ local function controller()
       end
     elseif id~=4 and id~=5 and m.kind=="worker" and type(m.recipes)=="table" and type(m.last)=="table" then
       workers[id]={at=now(),state=m.state,heat=m.heat,recipes=m.recipes,grid=m.grid}
-      for name,r in pairs(m.recipes) do
-        if type(name)=="string" and name:match("^%w+$") and type(r)=="table" and valid(r.per,64) then
-          recipes[name]={per=r.per,heat=r.heat}
-        end
-      end
       if j and j.worker==id and j.phase=="Assigned" then
         if m.last.id==(j.ticket or j.id) and type(m.last.ok)=="boolean" then
           j.phase="Releasing"
@@ -541,6 +551,41 @@ local function browser()
     end
     return spec
   end
+  -- Overlay current worker capabilities without changing snapshot row numbers.
+  local signature,extra,linked
+  local function refresh(menu)
+    if not linked then
+      linked={}
+      for _,r in ipairs(book.all) do
+        if r.enabled and r.alias~="-" then linked[r.alias]=r end
+      end
+    end
+    local keys={}
+    for k,r in pairs(menu) do
+      if r.out then keys[#keys+1]=k end
+    end
+    table.sort(keys)
+    local parts={}
+    for _,k in ipairs(keys) do
+      local v=menu[k]
+      parts[#parts+1]=k..v.per..v.out..(v.info or "")..tostring(v.heat)
+    end
+    local stamp=table.concat(parts,"|")
+    if signature==stamp then return end
+    signature,results,extra=stamp,nil,{}
+    for _,k in ipairs(keys) do
+      local v=menu[k]
+      local old=linked[k]
+      if v.heat or not old or old.n~=v.per or old.out~=v.out then
+        local ns,label=v.out:match("^([^:]+):(.+)$")
+        local kind=v.heat and "Furnace" or "Craft"
+        label=(label or v.out):gsub("_"," "):gsub("^ingot (.+)$","%1 ingot")
+        extra[#extra+1]={direct=true,enabled=true,alias=k,n=v.per,id=v.out,out=v.out,
+          ns=ns or "minecraft",shape=kind,info=v.info,label=label.." ["..kind.."]",
+          search=normal(v.out).." "..normal(label).." "..normal(k).." "..normal(kind)}
+      end
+    end
+  end
   local function paint(w,h,bar,row,live,view,selectOrder)
     local grid=false
     if live then
@@ -561,6 +606,7 @@ local function browser()
       section(y,2,3," "..current.."/"..pages,c.gray)
       section(y,3,3," Next >",c.blue,function() set(math.min(pages,current+1)) end)
     end
+    refresh(live and view.recipes or {})
     if recipe then
       local r=recipe
       local function back()
@@ -592,32 +638,38 @@ local function browser()
       end
       wrap(r.out=="minecraft:air" and "Dynamic result" or r.out,c.yellow)
       if r.id~=r.out then wrap(r.id,c.lightBlue) end
-      local slots={}
-      for id in r.slots:gmatch("%d+") do slots[#slots+1]=tonumber(id) end
-      local title=r.shape:find("!") and "Special | inspect in game" or
-        r.shape=="s" and "Shapeless | tap ingredient" or
-        r.shape=="?" and "Custom | inspect in game" or "Row order | tap ingredient"
-      row(y,title,c.gray); y=y+1
-      local size=math.max(1,h-y-1)
-      local pages=math.max(1,math.ceil(#slots/size))
-      detailPage=math.min(detailPage,pages)
-      for i=1,size do
-        local index=(detailPage-1)*size+i
-        local id=slots[index]
-        if not id then break end
-        local choices={}
-        if book.groups[id] then
-          for a in book.groups[id]:gmatch("%d+") do choices[#choices+1]=book.items[tonumber(a)] end
-        elseif id>0 then choices[1]=book.items[id] end
-        local first=choices[1] and choices[1]:gsub("^minecraft:","") or "---"
-        local label=#choices>1 and ("["..#choices.."] ") or ""
-        bar(1,y+i-1,w," "..index.." "..label..first,nil,id==0 and c.gray or c.white,
-          id>0 and function() slot={index=index,ids=choices}; detailPage=1 end or nil)
+      if r.direct then
+        wrap(r.shape.." / "..r.alias,c.lightBlue)
+        wrap(r.info or "Plan to check ingredients")
+        if r.shape=="Furnace" then wrap("Fuel checked during planning",c.orange) end
+      else
+        local slots={}
+        for id in r.slots:gmatch("%d+") do slots[#slots+1]=tonumber(id) end
+        local title=r.shape:find("!") and "Special | inspect in game" or
+          r.shape=="s" and "Shapeless | tap ingredient" or
+          r.shape=="?" and "Custom | inspect in game" or "Row order | tap ingredient"
+        row(y,title,c.gray); y=y+1
+        local size=math.max(1,h-y-1)
+        local pages=math.max(1,math.ceil(#slots/size))
+        detailPage=math.min(detailPage,pages)
+        for i=1,size do
+          local index=(detailPage-1)*size+i
+          local id=slots[index]
+          if not id then break end
+          local choices={}
+          if book.groups[id] then
+            for a in book.groups[id]:gmatch("%d+") do choices[#choices+1]=book.items[tonumber(a)] end
+          elseif id>0 then choices[1]=book.items[id] end
+          local first=choices[1] and choices[1]:gsub("^minecraft:","") or "---"
+          local label=#choices>1 and ("["..#choices.."] ") or ""
+          bar(1,y+i-1,w," "..index.." "..label..first,nil,id==0 and c.gray or c.white,
+            id>0 and function() slot={index=index,ids=choices}; detailPage=1 end or nil)
+        end
+        if pages>1 then pager(h-1,detailPage,pages,function(n) detailPage=n end) end
       end
-      if pages>1 then pager(h-1,detailPage,pages,function(n) detailPage=n end) end
       local linked=live and view.recipes[r.alias]
-      if not linked or linked.per~=r.n then linked=nil end
-      if r.enabled and live and (linked or grid) then
+      if not linked or linked.per~=r.n or (linked.out and linked.out~=r.out) then linked=nil end
+      if r.enabled and live and (linked or (grid and not r.direct)) then
         local function order(action)
           if linked then selectOrder(r.alias,nil,action)
           else selectOrder(r.out,specFor(r),action) end
@@ -644,35 +696,50 @@ local function browser()
       results,filter={},src
       local q=normal(search)
       local index=not mod and tonumber(search)
-      for _,r in ipairs(src) do
+      local global=not mod and not index and q~=""
+      if global then
+        for _,m in ipairs(book.mods) do
+          if m.search:find(q,1,true) then results[#results+1]=m end
+        end
+      end
+      if mod or global then
+        for _,r in ipairs(extra) do
+          if (global or mod=="all" or mod.ns==r.ns) and (q=="" or r.search:find(q,1,true)) then
+            results[#results+1]=r
+          end
+        end
+      end
+      for _,r in ipairs(global and book.all or src) do
         if (index and r.index==index) or (not index and (q=="" or r.search:find(q,1,true))) then
           results[#results+1]=r
         end
       end
     end
-    local field=search~="" and search:sub(-(w-10)) or (mod and "Search items" or "Search mods")
+    local field=search~="" and search:sub(-(w-10)) or (mod and "Search items" or "Search mods/items")
     bar(1,4,w-7," "..field..(editing and "_" or ""),editing and c.cyan or c.gray,nil,function() editing=not editing end)
     bar(w-6,4,7," Clear",c.red,nil,function() change("") end)
     local bottom=h-(editing and 5 or 0)
     local size=bottom-6
     local pages=math.max(1,math.ceil(#results/size))
     page=math.min(page,pages)
-    row(5," "..#results..(mod and " recipes  + orderable" or " mods  |  0 Vanilla"),nil,c.lightBlue)
+    row(5," "..#results..(mod and " recipes  + orderable" or (search~="" and not tonumber(search) and " matches" or " mods  |  0 Vanilla")),nil,c.lightBlue)
     for i=1,size do
       local r=results[(page-1)*size+i]
       if not r then break end
       local bg=i%2==0 and c.gray or c.black
-      if not mod then
-        local tail=tostring(#r.rows)
+      if r.rows then
+        local total=#r.rows
+        for _,v in ipairs(extra) do if v.ns==r.ns then total=total+1 end end
+        local tail=tostring(total)
         local title=" "..r.index.." "..r.label
         bar(1,i+5,w,title:sub(1,w-#tail-1)..string.rep(" ",math.max(1,w-#title-#tail))..tail,
           bg,c.white,function() choose(r) end)
       else
         local link=live and view.recipes[r.alias]
-        local ready=r.enabled and (grid or link and link.per==r.n)
+        local ready=r.enabled and ((grid and not r.direct) or link and link.per==r.n and (not link.out or link.out==r.out))
         local tail=r.n>1 and " x"..r.n or ""
         local title=(ready and "+ " or "  ")..r.label
-        if mod=="all" then title=title.." / "..r.id:match("^[^:]+") end
+        if not mod or mod=="all" then title=title.." / "..(r.ns or r.id:match("^[^:]+")) end
         bar(1,i+5,w,title:sub(1,w-#tail)..tail,bg,ready and c.lime or c.white,
           function() recipe=r; editing=false; detailPage=1 end)
       end
@@ -731,7 +798,7 @@ local function screen()
     if w<26 or h<17 then row(1,"Need 26 x 17 display") return end
     local live=view and now()-stamp<=8000
     row(1,live and " CENTRAL  /  WORKSHOP" or " CENTRAL  /  #5 OFFLINE",live and c.blue or c.red)
-    for i,title in ipairs({"Orders","Queue","Crew","Book","Store"}) do
+    for i,title in ipairs({"Orders","Queue","Crew","Craft","Store"}) do
       local x=math.floor((i-1)*w/5)
       local focus=tab==i or i==1 and tab>5
       bar(x+1,2,math.floor(i*w/5)-x,title,focus and c.cyan or c.gray,c.white,
@@ -756,10 +823,9 @@ local function screen()
         bar(1,y,w," "..title,color,c.white,fn)
         bar(1,y+1,w," "..info,nil,c.lightGray,fn)
       end
-      task(5,"Craft  >", "Browse recipes by mod",c.green,function() tab=4; book.reset() end)
+      task(5,"Craft  >", "Crafting and smelting",c.green,function() tab=4; book.reset() end)
       task(8,"Mining", "Controller pending",c.gray,function() tab=7 end)
       task(11,"Storage  >", "Retrieve or deposit",c.blue,function() tab=5; store.open("stock") end)
-      bar(1,14,w," Worker recipes & furnace  >",c.purple,nil,function() tab=6; page=1; selected="alloy"; count=1; spec=nil end)
       if live and h>=20 then
         row(h-3," Storage "..view.storage.." | "..#view.queue.." waiting",nil,c.lightBlue)
         row(h-2,view.active and (" "..describe(view.active)) or " No active craft",nil,c.yellow)
@@ -780,36 +846,16 @@ local function screen()
     row(h-1,latest and (" #"..latest.id.." "..(latest.ok and "OK " or "STOP ")..latest.summary) or " No completed orders",nil,
       latest and not latest.ok and c.orange or c.lime)
     row(h," "..notice,c.gray)
-    if tab==6 or tab==8 then
-      if tab==6 then
-        local names={}
-        for k in pairs(view.recipes) do names[#names+1]=k end
-        table.sort(names)
-        if #names==0 then row(5," Start crafty worker",nil,c.yellow) return end
-        local size=(h-11)*2
-        local pages=math.ceil(#names/size)
-        page=math.min(page,pages)
-        for i=1,size do
-          local k=names[(page-1)*size+i]
-          if not k then break end
-          local x=(i-1)%2*math.floor(w/2)
-          local r=view.recipes[k]
-          bar(1+x,4+math.floor((i-1)/2),math.floor(w/2), " "..k.." x"..r.per,
-            selected==k and c.blue or i%2==0 and c.gray or c.black,
-            r.heat and c.orange or c.white,function() selected=k; count=1; confirm=nil; spec=nil end)
-        end
-        local half=math.floor(w/2)
-        bar(1,h-7,half," < Prev "..page.."/"..pages,c.gray,nil,function() page=math.max(1,page-1); confirm=nil end)
-        bar(half+1,h-7,w-half," Next >",c.blue,nil,function() page=math.min(pages,page+1); confirm=nil end)
-      else
-        bar(1,4,w," < Recipe details",c.blue,nil,function() tab=4; confirm=nil end)
-        local title=spec and spec.out or selected
-        for i=1,#title,w do row(5+math.floor((i-1)/w),title:sub(i,i+w-1),nil,c.lightBlue) end
-        if spec then row(h-7," Book grid | check result",nil,c.orange) end
-      end
+    if tab==8 then
+      bar(1,4,w," < Recipe details",c.blue,nil,function() tab=4; confirm=nil end)
+      local choice=view.recipes[selected]
+      local title=spec and spec.out or choice and choice.out or selected
+      for i=1,#title,w do row(5+math.floor((i-1)/w),title:sub(i,i+w-1),nil,c.lightBlue) end
+      if spec then row(h-7," Book grid | check result",nil,c.orange)
+      elseif choice then row(h-7,(choice.heat and " Furnace / " or " Craft / ")..selected,nil,c.lightBlue) end
       local half=math.floor(w/2)
       local recipe=spec or view.recipes[selected]
-      if not recipe then return end
+      if not recipe then row(8," Worker unavailable",nil,c.orange) return end
       row(h-6," "..count.." batches = "..(recipe.per*count).." items",nil,c.yellow)
       for i,d in ipairs({-10,-1,1,10}) do
         local x=math.floor((i-1)*w/4)
