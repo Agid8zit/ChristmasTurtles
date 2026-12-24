@@ -1,8 +1,20 @@
-# Scout 0.8 — forward dock field notes
+# Scout 0.9 — forward dock field notes
+
+## Persistent FOB records on Mining #6
+
+Stop the listener between missions. Use `scout register <modem X> <modem Y> <modem Z> <launch facing> [chest number] [attendant ID]` on #6 to import a surveyed site. Enter the full modem block position. An attendant standing on it is one block higher. The facing is Scout's compass heading at the surface before leaving, one of north, south, east or west. Supply the forward chest number and the attendant computer ID, not the turtle peripheral suffix. The first registration also derives the launch origin by reversing the right-modem left-bypass route. Repeating the coordinates updates the same record.
+
+* `scout fobs` lists sites and the launch origin.
+* `scout fobs 1` shows the modem, attendant position, predicted forward chest and Scout parking spot, chunk boundaries, and current network visibility. A visible turtle ID confirms network access but cannot verify its physical position.
+* `scout bind 1 <chest number> <attendant ID>` updates peripheral assignments. Use a dash to leave either assignment unchanged.
+* `scout origin <surface X> <surface Z> <facing>` sets the launch turtle's position for the next mission at Y 77. Update this before using a different launch site. Coordinates are inferred without GPS.
+* `scout base 15` starts the listener. The last saved FOB appears in Central's Mining panel at the corresponding Y. A saved site is reported online only when its chest is visible and its attendant is powered on. Scout dock status is independent of the FOB status.
+
+For Central-dispatched vertical missions with a configured origin, #6 saves the calculated modem and discovered chest on link verification, then updates the attendant ID on completion. Local turtle commands do not transmit the target Y to #6. Register those sites manually. Keep both `/ct-fobs-a` and `/ct-fobs-b` across updates. These alternating snapshots preserve the registry, not the in-progress handshake. Wait for a deployment to finish before restarting #6.
 
 ## Water and lava on vertical missions
 
-Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.8, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.8 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
+Update Scout #1 between runs. Keep Mining #6 running during an active mission. A running turtle keeps its loaded code. For a paused 0.6 job, check `scout status` first. When running 0.9, `scout resume` can add the new inspections before the modem placement step if there is no uncertain action and there is enough movement fuel. A job already in the rig area keeps its original route. Once migrated, keep 0.9 for that checkpoint. The first cover after an older checkpoint may still use the previous behavior if Scout has no record of that cell.
 
 On each descent Scout records whether it dug the block it entered. When leaving that cell, Scout replaces a mined block with cobblestone or cobbled deepslate. A pre-existing open room stays open, even when Scout mined rock alongside it for the cable. The kit check still budgets for solid ground all the way down.
 
