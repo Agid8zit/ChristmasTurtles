@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.9. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.10. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -157,10 +157,103 @@ if cmd=="register" or cmd=="origin" or cmd=="bind" or cmd=="fobs" then
   return registryCommand(...)
 end
 -- Controller #6 keeps the last confirmed phase while Scout leaves the wire.
+-- Rednet identifies a running Scout. A packed turtle cannot answer.
+local function scoutLabel()
+  if not os.getComputerLabel then return end
+  local label=os.getComputerLabel()
+  if not label or label=="" then
+    label="Scout-"..os.getComputerID()
+    os.setComputerLabel(label)
+  end
+  return label
+end
+local function survey(scouts)
+  local names=peripheral.getNames()
+  local wire,packed,labels={},{},{}
+  for id,r in pairs(scouts) do
+    if r.label then
+      local ids=labels[r.label] or {}
+      labels[r.label]=ids
+      ids[#ids+1]=id
+    end
+  end
+  for _,n in ipairs(names) do
+    if peripheral.hasType(n,"turtle") then
+      local ok,id=pcall(peripheral.call,n,"getID")
+      if ok and scouts[id] then wire[id]=true end
+    end
+  end
+  local function mark(id,n,slot,ambiguous)
+    if scouts[id] then
+      if ambiguous or packed[id] then packed[id]={status="Ambiguous"}
+      else packed[id]={status="Stored",location=n.." slot "..slot} end
+    end
+  end
+  local missing=false
+  for id in pairs(scouts) do
+    if not wire[id] then missing=true; break end
+  end
+  if missing then
+    for _,n in ipairs(names) do
+      if (n:find("chest") or n:find("barrel")) and peripheral.hasType(n,"inventory") then
+        local ok,items=pcall(peripheral.call,n,"list")
+        if ok and type(items)=="table" then
+          for slot,v in pairs(items) do
+            if worker(v.name) then
+              local valid,item=pcall(peripheral.call,n,"getItemDetail",slot)
+              if valid and item and worker(item.name) then
+                local uid=tonumber(item.computerID or item.computerId)
+                local ids=labels[item.displayName]
+                if uid then mark(uid,n,slot,item.count~=1)
+                elseif ids then
+                  for _,k in ipairs(ids) do mark(k,n,slot,#ids>1 or item.count~=1) end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return wire,packed
+end
 local function miningBridge(db)
   local clock=function() return os.epoch("utc") end
   local state={kind="mining",phase="Waiting for Scout"}
-  local seen=0
+  local scouts=db and db.scouts or nil
+  scouts=scouts or {[1]={}}
+  if db then db.scouts=scouts end
+  local heart,arrival={},{}
+  local wire,packed,scanAt
+  local function remember(id,label,site)
+    local r=scouts[id]
+    label=type(label)=="string" and label~="" and label or r and r.label
+    if not r or r.label~=label or r.site~=site then
+      scouts[id]={label=label,site=site}
+      if db then writeRegistry(db) end
+      scanAt=nil
+    end
+  end
+  local function docked(id)
+    return heart[id] and clock()-heart[id]<8500 and not (packed and packed[id])
+  end
+  local function refresh()
+    if not scanAt or clock()-scanAt>=5000 then
+      wire,packed=survey(scouts)
+      scanAt=clock()
+    end
+    state.scouts={}
+    for id,r in pairs(scouts) do
+      local item=not wire[id] and packed[id]
+      local status=item and item.status or docked(id) and "Docked"
+        or (wire[id] or arrival[id] and clock()-arrival[id]<8500) and (r.site or "On wire")
+        or state.busy and state.scout==id and "On mission" or "Off wire"
+      table.insert(state.scouts,{id=id,status=status,location=item and item.location or nil})
+    end
+    table.sort(state.scouts,function(a,b)return a.id<b.id end)
+    state.online=docked(state.scout or 1) or false
+  end
+
   local function savedSite(r)
     state.site=r
     state.phase=r.name.." saved"
@@ -177,7 +270,7 @@ local function miningBridge(db)
       state.detail=coords(r).." / chest "..box.." / #"..(r.attendant or "?").." "..unit
       sampleAt=clock()
     end
-    state.online=seen>0 and clock()-seen<8500
+    refresh()
     if state.phase=="Scout docked" and not state.online then state.phase="Waiting for Scout" end
     if state.ready and (not state.online or clock()>state.untilTime) then
       state.ready=nil
@@ -187,31 +280,48 @@ local function miningBridge(db)
   end
   local function handle(from,m)
     if from==0 then
+      local id=m.scout or 1
       if m.action=="check" and not state.busy and type(m.ticket)=="number"
           and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74
-          and clock()-seen<8500 and seen>0 then
+          and docked(id) then
         sampleAt=nil
-        state={kind="mining",phase="Checking kit",ticket=m.ticket,y=m.y}
-        rednet.send(1,{action="check",ticket=m.ticket,y=m.y},protocol)
+        state={kind="mining",phase="Checking kit",scout=id,ticket=m.ticket,y=m.y}
+        rednet.send(id,{action="check",ticket=m.ticket,y=m.y},protocol)
       elseif m.action=="launch" and state.ready and state.ticket==m.ticket
-          and state.y==m.y and clock()<=state.untilTime and clock()-seen<8500 then
+          and state.y==m.y and clock()<=state.untilTime and state.scout==id and docked(id) then
         state.ready=nil
         state.busy=true
         state.phase="Launch sent"
-        state.detail="Waiting for #1"
-        rednet.send(1,{action="launch",ticket=m.ticket,y=m.y},protocol)
+        state.detail="Waiting for #"..id
+        rednet.send(id,{action="launch",ticket=m.ticket,y=m.y},protocol)
       end
       publish()
-    elseif from==1 then
-      if m.kind=="dock" then
-        seen=clock()
+    elseif type(from)=="number" and from~=6 then
+      if m.kind=="checkin" or (m.kind=="complete" and not state.ticket) then
+        local r=db and db.sites[m.site]
+        if m.site and not r then
+          rednet.send(from,{kind="receipt",error="Unknown FOB number"},protocol)
+          return
+        end
+        if not r and db and m.attendant then
+          for _,v in ipairs(db.sites) do
+            if v.attendant==m.attendant then r=v end
+          end
+        end
+        heart[from],arrival[from],scanAt=nil,clock(),nil
+        remember(from,m.label,r and r.name)
+        rednet.send(from,{kind="receipt",site=r and r.name},protocol)
+      elseif m.kind=="dock" then
+        remember(from,m.label,nil)
+        heart[from]=clock()
+        arrival[from]=nil
         if not state.ticket and not state.site then state.phase="Scout docked" end
         if state.phase=="Checking kit" and clock()-state.ticket>12000 then
           state.phase="Retry kit check"
         end
-      elseif m.ticket and m.ticket==state.ticket then
+      elseif from==state.scout and m.ticket and m.ticket==state.ticket then
         if m.kind=="checked" and state.phase=="Checking kit" then
-          seen=clock()
+          heart[from]=clock()
           state.ready=m.ok==true
           state.untilTime=clock()+60000
           state.phase=state.ready and "Kit ready" or "Kit blocked"
@@ -221,7 +331,7 @@ local function miningBridge(db)
           end
         elseif state.busy then
           if m.kind=="depart" then
-            seen=0
+            heart[from]=nil
             state.phase="Scout dispatched"
             state.detail="Off wire until FOB links"
           elseif m.kind=="stop" then
@@ -231,8 +341,9 @@ local function miningBridge(db)
           elseif m.kind=="complete" and state.chest then
             if state.site then
               state.site.attendant=m.attendant
-              writeRegistry(db)
             end
+            arrival[from],scanAt=clock(),nil
+            remember(from,m.label,state.site and state.site.name)
             state.phase="FOB online"
             state.finished=true
             state.detail="Attendant #"..tostring(m.attendant).." on"
@@ -259,7 +370,7 @@ local function miningBridge(db)
       publish()
     end
   end
-  return handle,linked
+  return handle,linked,function(id) return not state.busy or state.scout==id end
 end
 local function base()
   local kit=(arg=="15" or arg==kitName) and not extra
@@ -326,7 +437,7 @@ local function base()
   rednet.open(side)
   print("Home",home)
   print("Ready for scout")
-  if kit and os.getComputerID and os.getComputerID()==6 then print("Central #0 > Mining #6 > Scout #1") end
+  if kit and os.getComputerID and os.getComputerID()==6 then print("Central #0 > Mining #6 > Scouts") end
   local remote,src,armed=nil,nil,retry
   local db
   if kit and os.getComputerID()==6 then
@@ -334,13 +445,13 @@ local function base()
     if db.last then print("Saved",db.sites[db.last].name,coords(db.sites[db.last])) end
     if not db.origin then print("Set scout origin to save FOBs") end
   end
-  local handle,linked=miningBridge(db)
+  local handle,linked,allowed=miningBridge(db)
   local scout,confirmed
   while not remote do
     local from,msg=rednet.receive(protocol,0.5)
     if kit and type(msg)=="table" and os.getComputerID()==6 then
       handle(from,msg)
-    elseif msg=="ready?" and not retry and (not scout or scout==from) then
+    elseif msg=="ready?" and allowed(from) and not retry and (not scout or scout==from) then
       scout,armed=from,true
       rednet.send(from,named and {bank=extra,kit=kit} or "ready",protocol)
     elseif named and scout and from==scout and msg=="verified" then
@@ -840,7 +951,12 @@ local function rig()
     rednet.send(job.base,"verified",protocol)
     local id,msg=rednet.receive(protocol,4)
     assert(id==job.base and msg=="ack","Check line and new empty chest, then scout finish")
-    if job.kit then returnKit() else cells("front",job.bank,false) end
+    if job.kit then
+      returnKit()
+      if not job.remote and job.base==6 then
+        rednet.send(6,{kind="checkin",label=scoutLabel()},protocol)
+      end
+    else cells("front",job.bank,false) end
   end
 end
 -- Trace the rig footprint first so the seal pass skips every internal face.
@@ -986,7 +1102,7 @@ local function execute()
     if job.remote then
       sleep(0.5)
       rednet.open("front")
-      rednet.send(6,{kind="complete",ticket=job.remote,attendant=job.attendant},protocol)
+      rednet.send(6,{kind="complete",label=scoutLabel(),ticket=job.remote,attendant=job.attendant},protocol)
     end
   end
 end
@@ -1106,16 +1222,15 @@ local function shaft(target,from,preview,ticket)
   start(n,1,msg.bank,id,true,{ticket=ticket,kit=msg.kit,turn=turns[side],approach=approach,from=from,target=target})
 end
 local function serve()
-  assert(os.getComputerID()==1,"Run on Scout #1")
   assert(not job or job.done,"Use scout status for active job")
   assert(sideModem()=="right","Face forward with the launch modem on the right")
   assert(shell.resolveProgram("rig"),"Install rig.lua first")
   rednet.open("right")
-  print("Scout #1 serving Mining #6")
+  print("Scout #"..os.getComputerID().." serving Mining #6")
   print("Y 77 / right modem / left shaft")
   local approved
   while true do
-    rednet.send(6,{kind="dock"},protocol)
+    rednet.send(6,{kind="dock",label=scoutLabel()},protocol)
     local from,m=rednet.receive(protocol,3)
     if from==6 and type(m)=="table" and type(m.ticket)=="number"
         and type(m.y)=="number" and m.y%1==0 and m.y>=-63 and m.y<=74 then
@@ -1141,6 +1256,25 @@ local function serve()
       end
     end
   end
+end
+if cmd=="checkin" then
+  local site=arg and assert(tonumber(arg),"Use scout checkin [FOB number]")
+  local found=false
+  for _,side in ipairs({"front","back","left","right","top","bottom"}) do
+    if wired(side) then rednet.open(side); found=true end
+  end
+  assert(found,"Need wired modem")
+  local label=scoutLabel()
+  for attempt=1,3 do
+    rednet.send(6,{kind="checkin",label=label,site=site,attendant=job and job.done and job.attendant},protocol)
+    local from,m=rednet.receive(protocol,3)
+    if from==6 and type(m)=="table" and m.kind=="receipt" then
+      assert(not m.error,m.error)
+      print("Mining #6 received",label,m.site or "On wire")
+      return
+    end
+  end
+  error("No receipt. Check scout base 15 on #6")
 end
 if cmd=="serve" then return serve() end
 if cmd=="shaft" or cmd=="plan" or cmd=="kit" then
