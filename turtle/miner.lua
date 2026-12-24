@@ -1,7 +1,9 @@
--- ChristmasTurtles miner 1.12. Local coordinates: +X right, +Y up, +Z forward.
+-- ChristmasTurtles miner 1.13. Local coordinates: +X right, +Y up, +Z forward.
 -- Start facing the dig with an inventory behind you. No GPS or modem needed.
 local cmd, p1, p2, p3, p4, p5, extra = ...
-local trail="/ct-trail"
+local link=type(cmd)=="table" and cmd
+if link then cmd=link.action end
+local trail=link and link.path.."-trail" or "/ct-trail"
 local function drive()
   local path
   peripheral.find("drive",function(_,d)
@@ -120,7 +122,8 @@ if cmd=="watch" or cmd=="display" then
 end
 local t = assert(turtle, "Run on a mining turtle")
 local files = {"/ct-miner-a", "/ct-miner-b"}
-local reserve = 16
+if link then files={link.path.."-a",link.path.."-b"} end
+local reserve = 16+(link and #link.route or 0)
 local stairHeight = 4
 local fuel = {["minecraft:coal"]=true, ["minecraft:charcoal"]=true,
               ["minecraft:coal_block"]=true}
@@ -147,6 +150,11 @@ end
 if s and not s.cuts and s.d>0 and (s.kind=="mine" or s.kind=="tunnel") then
   local d=s.kind=="mine" and s.routeDepth or 0
   s.cuts={[d..":"..s.w..":"..s.h]={depth=d,w=s.w,h=s.h,len=s.d}}
+end
+if link and not s then
+  s={seq=0,mode="cancelled",kind="route",w=0,h=0,len=0,x=0,y=0,z=0,face=0,
+    steps=0,d=0,a=0,i=0,goal=0,routeDepth=0,dockY=link.y,
+    chunk={x=link.x,z=link.z,face=link.face,old=0}}
 end
 local dockY=s and s.dockY or 77
 local function save()
@@ -194,7 +202,7 @@ local function status()
     print("Before shown above. After:",s.pending.x,s.pending.y,s.pending.z,s.pending.face)
   end
 end
-if cmd=="version" then print("Miner 1.12") return end
+if cmd=="version" then print("Miner 1.13") return end
 local function signalDock()
   local flag="/ct-sort-signal"
   if cmd=="signal" then
@@ -270,7 +278,12 @@ local function layout(c)
     path[k]={x=x,z=z,dir=dir}
   end
 end
-layout(s and s.chunk)
+if link then
+  if not pcall(layout,s.chunk) then
+    assert(cmd=="tunnel" or (cmd=="resume" and s.kind=="tunnel"),"Need room for a forward stair inside chunk. Choose an interior XYZ")
+    layout(nil)
+  end
+else layout(s and s.chunk) end
 local original,companion,fork=path
 local function branches()
   assert(s and s.chunk,"Requires chunk stairs")
@@ -357,6 +370,7 @@ local function export()
 end
 local function atDock()
   if not peripheral then return end
+  if link then return end
   if s.auto then
     local ok,msg=pcall(export)
     if not ok then print("Map retained locally",msg) end
@@ -695,6 +709,11 @@ local function safeColumns(d,h,full)
     protect(0,0)
     protect(0,-1)
   end
+  if link then
+    for z=-16,16 do for x=-16,16 do
+      if link.protect(x,z) then protect(x,z) end
+    end end
+  end
   local start=assert(cell(c,path[d].x,path[d].z))
   return free,start
 end
@@ -962,7 +981,7 @@ if cmd=="room" then
   assert((not p3 or p3=="plan") and not p4,"miner room|layer <Y> <height> [plan]")
   selected=dockY-level(p1)
   local height=number(p2,16)
-  assert(selected>=height,"Keep the room below dock Y")
+  assert(selected>=height or (link and selected==0),"Keep the room below dock Y")
   assert(selected<=s.routeDepth,"Build stairs to depth "..selected.." first")
   room=quarry and quarryPlan(selected,height,radius) or spokes and spokePlan(selected,height,radius) or roomPlan(selected,height,layer)
   if p3=="plan" then return end
@@ -973,7 +992,7 @@ if cmd=="room" or cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" 
   local built=s and s.routeDepth or 0
   local depth=selected or (s and s.target) or built
   local below=cmd=="room" or cmd=="mine" or cmd=="test"
-  assert(not below or depth>0,"No saved stairs. Run miner route <steps>")
+  assert(not below or depth>0 or (link and room),"No saved stairs. Run miner route <steps>")
   assert(cmd~="test" or depth<=built,"Selected level not built. Use miner mine or choose a shallower level.")
   local raising=cmd=="raise"
   if raising then
@@ -1001,7 +1020,7 @@ if cmd=="room" or cmd=="stairs" or cmd=="raise" or cmd=="tunnel" or cmd=="mine" 
   end
   s={seq=s and s.seq or 0,kind=cmd,w=w,h=h,len=len,mode="start",
      ore=s and s.ore,auto=s and s.auto,chunk=s and s.chunk,routeDepth=built,routeDock=s and s.routeDock,dock=(below or stairs) and s and s.routeDock or nil,
-     target=depth>0 and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
+     target=(depth>0 or (link and room)) and depth or nil,nextTunnel=nextTunnel,cuts=s and s.cuts,
      left=s and s.left,other=s and s.other,room=room,rooms=s and s.rooms,rays=s and s.rays,quarries=s and s.quarries,
      raising=raising,x=0,y=0,z=0,face=0,steps=0,
      d=cmd=="stairs" and not raising and math.min(built,len) or 0,a=0,i=0,goal=0}
@@ -1134,6 +1153,7 @@ local function space()
   return false
 end
 local function storage()
+  if link then return link.docked() end
   turn(B)
   local ok,b=t.inspect()
   local name=ok and b.name or ""
@@ -1160,6 +1180,12 @@ local function manifest()
 end
 local function unload()
   assert(s.x==0 and s.y==0 and s.z==0 and cost()==0,"Dock position mismatch")
+  if link then
+    turn(F)
+    link.travel(true)
+    link.unload()
+    return
+  end
   if not storage() then turn(F); stop("Missing or changed chest behind dock") end
   local blocked,deposited=0,0
   -- Reserve the three fullest filler stacks across both stone types.
@@ -1237,6 +1263,7 @@ local function inspect(dir)
   return t["inspect"..(suffix[dir] or "")]()
 end
 local function passage(x,y,z,ignorePlan)
+  if link and link.open(x,y,z) then return true end
   if (not ignorePlan and inside(x,y,z)) or stairCell(x,y,z,s.routeDepth,stairHeight) then return true end
   if s.other and stairCell(x,y,z,s.other.built,stairHeight,s.left and original or companion) then return true end
   if s.chunk then
@@ -1525,7 +1552,8 @@ end
 local function step(dir,a,i,returning)
   local x,y,z=s.x+dx[dir],s.y+dy[dir],s.z+dz[dir]
   assert(inside(x,y,z),"Outside planned excavation")
-  if not ensureFuel(returning and cost() or 1+a+i+reserve) then
+  if link and link.protect(x,z) and (x~=0 or z~=0) then return false,"Protected FOB" end
+  if not ensureFuel(returning and cost()+(link and #link.route or 0) or 1+a+i+reserve) then
     return false,"Low fuel: add coal or charcoal"
   end
   local tail=suffix[dir] or ""
@@ -1580,6 +1608,9 @@ local function slice(i)
   return route[i]
 end
 local function recall(reason)
+  if link and (reason=="Add cobblestone or cobbled deepslate" or reason=="Low fuel: add coal or charcoal") then
+    reason="unload"
+  end
   if s.mode=="mine" then s.goal=s.i end
   if reason=="unload" then
     local here=s.d..":"..s.goal
@@ -1631,6 +1662,7 @@ while true do
     local ok=storage()
     turn(F)
     if not ok then stop("Place input chest behind turtle, then miner resume") end
+    if link then link.provision() end
     if depth>0 or stairs then s.routeDock=s.dock end
     if s.kind~="test" and not space() then stop("Leave at least two empty slots") end
     s.pack=manifest()
@@ -1638,6 +1670,7 @@ while true do
     if not ensureFuel(2*(frontier()+s.goal+nextMove)+reserve) then
       stop("Need more fuel or a shorter route. Add coal, then miner resume")
     end
+    if link then link.travel(false) end
     s.mode="out"; s.reason=nil; save()
   elseif s.mode=="out" then
     local ok,err
@@ -1716,10 +1749,10 @@ while true do
       -- Begin the next probe with a fresh inventory manifest.
     elseif (s.d==s.len and not s.nextTunnel and s.reason=="Complete")
         or (s.room and s.room.probe and s.reason=="Range limit") then
-      s.mode="done"; save(); status(); return
+      s.mode="done"; save(); status(); return true
     else
       s.mode="park"; save()
-      if s.reason~="unload" then status(); print("At dock. Use miner resume"); return end
+      if s.reason~="unload" then status(); print("At dock. Use miner resume"); return false,s.reason end
     end
   else stop("Invalid job state") end
 end
