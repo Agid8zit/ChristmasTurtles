@@ -1,12 +1,18 @@
-# Central crafting | Workshop 1.4
+# Central orders | Workshop 1.5
 
 Central #0 takes orders on the 2x2 advanced touchscreen or in CraftOS. Crafting #5 maintains a queue, picks a docked turtle and coordinates with Storage #4. Each turtle runs its own Crafty planner against current stock. Central can go offline once #5 accepts a request. SCADA, the miners and the FOBs are independent.
+
+## Adding Mining to an existing 1.4 installation
+
+Update orders.lua on Central #0 only. Stop the old dashboard in its own tab with Ctrl+T and run `bg orders` after replacing it. Keep the recipe book. Crafting #5, Storage #4 and Crafty can keep running. Install scout.lua on Mining #6 and Scout #1. See [Scout setup and recovery](SCOUT.md).
+
+Central sends kit checks and launch requests only to Mining #6, which directs Scout #1 at the wired launch dock. Feedback follows the same path in reverse. Run `scout base 15` on #6 and `scout serve` on #1. Use **Orders > Mining** on #0. Confirm the displayed launch geometry before choosing the modem Y, checking the kit and confirming a launch. A checked request expires after a minute. The confirm button expires after seven seconds. The Mining panel works independently of the crafting controller. These IDs are routing checks on a trusted network.
 
 ## Install on the wired network
 
 Keep all machines loaded. Use a trusted network. Rednet IDs are routing checks, not authentication. Stop earlier copies with Ctrl+T while idle. Install under these new filenames once. For an update, back up an existing destination before downloading. Keep the configuration and job files.
 
-**Upgrading to 1.4**
+**Upgrading the crafting system from before 1.4**
 
 Wait for the queue and every active order to finish. Stop the dashboard, controller, sorter and workers with Ctrl+T in their respective tabs. On #0 and #5, rename orders.lua to an unused backup such as orders-old.lua. Then use the commands below. Keep the configuration, state files and existing /workshop.ct.
 
@@ -60,7 +66,7 @@ wget https://raw.githubusercontent.com/Agid8zit/ChristmasTurtles/main/central/wo
 
 Allow about 710 KB free on Central for the program and catalog. The other four tabs work without the catalog.
 
-1. On the Orders home screen choose **Craft**. The **Craft** tab opens the browser directly. **Mining** reserves a page for the future controller. **Storage** opens the pickup and deposit controls. **0 Vanilla** is first. The remaining 117 recipe namespaces are alphabetical. Tap a mod, or use **All** to search across mods. Use the arrows by the selected name to change mods. **Mods** returns to the index.
+1. On the Orders home screen choose **Craft**. The **Craft** tab opens the browser directly. **Mining** opens the wired FOB controls through Mining #6. **Storage** opens the pickup and deposit controls. **0 Vanilla** is first. The remaining 117 recipe namespaces are alphabetical. Tap a mod, or use **All** to search across mods. Use the arrows by the selected name to change mods. **Mods** returns to the index.
 2. Tap **Search** to open a touch keyboard. Search the index for an item, a mod name or an exact mod number. Inside a mod, type a recipe ID, item name or Crafty key. Spaces and underscores are interchangeable. **Clear** removes the filter, **Done** hides the keyboard. Changing mods clears the filter.
 3. For physical typing, focus the Orders tab on Central and tap Search. Type or paste, use Backspace and press Enter. From a separate shell tab on Central, `orders find mechanical press` searches the selected mod or all mods from the index. Run `orders find` alone to clear. The dashboard must be running on that same computer.
 4. Tap a recipe to see its ID, output count, shape and numbered ingredients. Read shaped slots across each row. A dash marks an empty slot. Tap any occupied slot to inspect all item alternatives. Special recipes can have dynamic results or incomplete details.
