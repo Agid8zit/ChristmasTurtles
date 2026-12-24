@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.7. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.8. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -316,7 +316,10 @@ snow snow_block short_grass tall_grass fern large_fern dead_bush netherrack
 local function liquid(b)
   return b.name=="minecraft:water" or b.name=="minecraft:lava" or b.name=="minecraft:bubble_column"
 end
-local function clear(down)
+local function clear(down,shaftStep)
+  -- Only count digging into our own descent column. A failed move may
+  -- be retried after its destination has already been cleared.
+  if shaftStep and job.nextFloor==nil then job.nextFloor=false end
   local inspect=down and t.inspectDown or t.inspect
   local dig=down and t.digDown or t.dig
   for _=1,64 do
@@ -341,6 +344,10 @@ local function clear(down)
     t.select(slot)
     local dug,why=dig()
     assert(dug,why or "Dig failed")
+    if shaftStep and not job.nextFloor then
+      job.nextFloor=true
+      save()
+    end
     if not down then sleep(0.4) end
   end
   error("Unstable column. Check before scout resume")
@@ -519,7 +526,7 @@ local function patch(face,reserve)
   end
   error("Could not seal "..b.name.." "..face..". Check before resume",0)
 end
--- Displace liquid before placing a cable, chest or modem. Remove only
+-- Displace liquid before placing a chest or modem. Remove only
 -- our temporary plug, immediately before the equipment takes its place.
 local function drySlot(face)
   local id=patch(face,0)
@@ -529,6 +536,9 @@ local function drySlot(face)
   end
 end
 local function cap()
+  -- No column through a room or flooded opening. Older checkpoints
+  -- lack this field, so keep their original cap for an unknown cell.
+  if job.aboveFloor==false then return end
   local ok,b=t.inspectUp()
   if ok and not liquid(b) then
     assert(filler(b.name),"Blocked shaft cap: "..b.name)
@@ -547,13 +557,19 @@ local function wire()
     local _,slot=supplies(cable)
     assert(slot,"Need more cable")
     clear(false)
-    drySlot("")
+    -- Use the cable itself on this face, including in water.
     t.select(slot)
-    assert(t.place(),"Cannot place vertical cable")
+    if not t.place() then
+      local wet,fluid=t.inspect()
+      assert(wet and liquid(fluid),"Cannot place vertical cable")
+      drySlot("")
+      t.select(slot)
+      assert(t.place(),"Cannot place vertical cable after clearing fluid")
+    end
     ok,b=t.inspect()
   end
-  assert(ok and b.name==cable and b.state.cable==true and b.state.modem=="none"
-    and not b.state.waterlogged,"Check vertical cable")
+  assert(ok and b.name==cable and b.state.cable==true and b.state.modem=="none",
+    "Check vertical cable")
 end
 local function put(slot,id)
   local ok,b=t.inspectDown()
@@ -720,6 +736,12 @@ local function plan(n)
 end
 local motion={S=t.forward,F=t.forward,R=t.turnRight,L=t.turnLeft,U=t.up,D=t.down}
 local function advance()
+  if job.pending=="D" and job.shaft then
+    -- B follows the descent. It covers the cell we just LEFT.
+    job.aboveFloor=job.currentFloor
+    job.currentFloor=job.nextFloor
+    job.nextFloor=nil
+  end
   job.i=job.i+1
   job.pending=nil
   job.placing=nil
@@ -749,10 +771,10 @@ local function execute()
       if op=="S" then assert(not t.inspect(),"Clear surface path, then scout resume") end
       if op=="F" then clear(false) end
       if op=="D" then
-        if route:sub(job.i+1,job.i+1)=="B" then
+        if route:sub(job.i+1,job.i+1)=="B" and job.currentFloor~=false then
           assert(supplies(cobble)>0,"Need cover before descending")
         end
-        clear(true)
+        clear(true,job.shaft and job.i<route:find("M"))
       end
       job.pending=op;save()
       if op=="G" then rig()
@@ -772,6 +794,7 @@ local function execute()
       print("Cable Y",job.shaft.from-depth)
     elseif op=="V" or op=="T" or op=="J" then
       local _,caps=route:sub(job.i):gsub("B","")
+      if caps>0 and job.currentFloor==false then caps=caps-1 end
       patch(op=="V" and "" or op=="T" and "Up" or "Down",caps)
     elseif op=="B" then cap()
     elseif op=="X" then clear(true)
@@ -862,7 +885,7 @@ local function shaft(target,from,preview,ticket)
   print("Shaft",offset or "here","surface moves",steps)
   print("Start Y",from,"Modem Y",target)
   print("Worker Y",target+1,"Depth",n)
-  print("Cable",n,"Caps",n-2,"+ 1 cobble")
+  print("Cable",n,"Max caps",n-2,"+ 1 cobble")
   print("Fuel",n+68+steps,"including spare")
   local wires=supplies(cable)
   local covers=supplies(cobble)
