@@ -1,4 +1,21 @@
-# Scout 0.2.1 — forward dock field notes
+# Scout 0.3 — forward dock field notes
+
+## Shared network and manual battery charging
+
+Use scout.lua on a dedicated base computer and on Scout. Update rig.lua on Scout too. Keep one base listener and one active build on the network. Start with the base layout below. Share two dedicated vanilla chests on the same wired network. Keep both out of sorter routes and avoid connecting other new chests during construction. Existing chests can stay connected.
+
+* Launch chest holds a single stack of blank turtles. It will receive the dirt marker and subsequent cargo.
+* Battery chest top row (1-9) holds manually charged kinetic batteries. Put your eight here. Row two (10-18) receives used batteries for you to recharge. Keep auto-compaction and automation off.
+* On the base computer, run `peripherals` to identify both. For example, if launch is minecraft:chest_12 and battery is minecraft:chest_13, run `scout base minecraft:chest_12 minecraft:chest_13`. Substitute actual names. Keep it running throughout the build.
+* Place Scout above the shared full modem facing the route. Use the inventory table below except leave slot 2 and slots 9-16 empty. Bring at least N+50 movement fuel (58 for eight blocks). Use `scout build 8`. Stick to a clear level route and keep the area loaded.
+
+Scout takes a primary in 2 and a spare in 15. Slots 9-13 are for digging, 14 is for the first battery after a swap, and 16 receives the worker. The rig checks sharing, retries once with the spare after a clean failure, then checks sharing and base communication. The base expects one newly visible empty vanilla chest. Scout returns tried cells to row two and the untouched spare to row one through the new wired connection. It then sends the dirt marker to request the worker.
+
+For an optional transfer test while idle on the base modem use `scout load minecraft:chest_13` then `scout return minecraft:chest_13`. The primary goes to row two even during this test. Move it back to row one by hand. There is no automatic charger or verified inventory charge reading. A battery in row two may have plenty of charge left.
+
+If both attempts fail, inspect the rig and restore the gap pose. Replace the battery in slot 2 if needed. Leave the base program running and use `scout finish`. Clear space in the battery chest if returns were blocked. The base listener stores its chest list in memory. Restarting it mid-build loses the original list. Legacy `base retry` only applies to isolated networks.
+
+Simulation covered movement, recovery, spare retry, battery transfers and named launch with other chests connected. Multiplayer commissioning is pending.
 
 ## Checkpoint — 23 December 2026
 
@@ -12,7 +29,7 @@ Use [scout.lua](turtle/scout.lua) on both machines and [rig.lua](turtle/rig.lua)
 
 **Next test.** Run the eight-block route without intervention, recording the step and last error for each pause. Check worker ID and power, then send a stack of stone home. Test a 16-block run across a loaded chunk boundary before adding GPS or more workers.
 
-## Creative test setup
+## Legacy isolated creative test setup
 
 Use a separate flat test line. Both machines run the same `scout.lua`. Keep the tested `rig.lua` with `on auto` on the mining scout. Keep all blocks loaded. Avoid unrelated inventories, other computers running this test, wireless Rednet traffic, redstone power and entities in the work area.
 
