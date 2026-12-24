@@ -1,4 +1,4 @@
--- Crafty 0.10 | ChristmasTurtles
+-- Crafty 0.10.1 | ChristmasTurtles
 local counter="sophisticatedstorage:chest_2"
 local function normal(text)
   return text:lower():gsub("[^a-z0-9]","")
@@ -202,7 +202,7 @@ local function furnaceStatus(name)
     print(i,v and (v.count.." "..v.name) or "empty")
   end
 end
-local pickup=reporter~=nil or destination==counter
+local pickup=dock and (reporter~=nil or destination==nil or destination==counter)
 local output=not pickup and destination or "sophisticatedstorage:chest_0"
 local final=pickup and counter or output
 if dock then
@@ -285,9 +285,9 @@ if dock then
     if #machines==0 then print("No wired minecraft:furnace found.") end
     if cmd=="furnace" then return end
   end
-  print((found and "Output " or "Missing ")..output)
-  if cmd=="scan" then print(desk and "Pickup chest_2 online" or "No pickup chest_2") end
+  print((found and "Working " or "Missing ")..output)
   if pickup and not desk then print("Missing "..counter) return end
+  print("Deliver to "..final)
   if not found or not cmd or cmd=="scan" then return end
 end
 local cc = "computercraft:"
@@ -1118,5 +1118,5 @@ local cmd,mode=...
 if cmd=="sync" then return sync() end
 if cmd=="book" or cmd=="find" then return browse(...) end
 if cmd=="worker" then return worker(mode) end
-if cmd=="version" then print("Crafty 0.10") return end
+if cmd=="version" then print("Crafty 0.10.1") return end
 return program(nil,...)
