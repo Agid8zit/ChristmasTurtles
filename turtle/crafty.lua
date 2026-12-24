@@ -1,4 +1,4 @@
--- Crafty 0.11 | ChristmasTurtles
+-- Crafty 0.11.1 | ChristmasTurtles
 local counter="sophisticatedstorage:chest_2"
 local function normal(text)
   return text:lower():gsub("[^a-z0-9]","")
@@ -233,7 +233,8 @@ if dock then
     end
     if name:match("^minecraft:chest_%d+$") or
        name:match("^sophisticatedstorage:chest_%d+$") then
-      if name==counter then desk=true else boxes[#boxes+1]=name end
+      if name==counter then desk=true
+      elseif name~="minecraft:chest_15" then boxes[#boxes+1]=name end -- Reserve Scout's FOB kit.
       if name==output then found=true end
     end
   end
@@ -1175,5 +1176,5 @@ local cmd,mode=...
 if cmd=="sync" then return sync() end
 if cmd=="book" or cmd=="find" then return browse(program(nil,"catalog"),...) end
 if cmd=="worker" then return worker(mode) end
-if cmd=="version" then print("Crafty 0.11") return end
+if cmd=="version" then print("Crafty 0.11.1") return end
 return program(nil,...)
