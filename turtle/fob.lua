@@ -1,4 +1,4 @@
--- ChristmasTurtles FOB 0.5. Wired bay operator and mining worker.
+-- ChristmasTurtles FOB 0.6. Wired bay operator and mining worker.
 local cmd,arg,choice=...
 local id=os.getComputerID()
 assert(turtle,"Use on a turtle")
@@ -308,6 +308,37 @@ local function atOrigin(s,unloading)
     and not s.vein and not s.recess and not s.light and s.a==0 and s.i==0
     and s.x==0 and s.y==0 and s.z==0 and s.face==0
 end
+-- Explicit recovery after a worker has been brought back to its own bay.
+-- Preserve the last completed column and its route, replaying just the
+-- unfinished column from the floor. Never infer physical position at boot.
+local function redock(base,s)
+  assert(s.room and s.room.radius and s.room.ring,"Expected a quarry save")
+  assert(s.mode=="mine" or s.mode=="out" or s.mode=="return","Check fob status first")
+  assert(not s.pending and not s.vein and not s.recess and not s.light,"Inspect unfinished action")
+  assert(type(s.room.home)=="string" and not s.room.home:find("[^0-3]")
+    and s.len==#s.room.moves and s.d>=0 and s.d<=s.len,"Invalid quarry route")
+  local current=base..(s.seq%2==0 and "-a" or "-b")
+  local other=base..(s.seq%2==0 and "-b" or "-a")
+  assert(fs.exists(current),"Unexpected save sequence")
+  local backup=base.."-before-redock-"..s.seq
+  assert(not fs.exists(backup),"Backup already exists. Check "..backup)
+  if not pcall(port,"back") then orient() end
+  port("back")
+  fs.copy(current,backup)
+  s.x,s.y,s.z,s.face=0,0,0,0
+  s.a,s.i,s.goal=0,0,0
+  s.lastTrip,s.trips,s.pack=nil,0,nil
+  s.mode,s.reason,s.seq="park","Redocked",s.seq+1
+  local data=textutils.serialize(s)
+  local f=assert(fs.open(other,"w"))
+  f.write(data)
+  f.close()
+  local saved=checkpoint(base)
+  assert(saved.seq==s.seq and atOrigin(saved) and saved.room.home==s.room.home
+    and saved.room.ring==s.room.ring and saved.d==s.d,"Check redock save")
+  print("Parked. Ring",saved.room.ring,"of",saved.room.radius*16)
+  print("Columns kept",saved.room.cleared)
+end
 local function localJob()
   assert(arg and arg:match("^%d+$"),"fob "..cmd.." <site number> [save number]")
   local prefix=("/ct-work-FOB-%02d-"):format(tonumber(arg))
@@ -333,6 +364,7 @@ local function localJob()
   local base=paths[index]
   local s=assert(checkpoint(base))
   print("FOB "..arg.." "..base:sub(#prefix+1))
+  if cmd=="redock" then return redock(base,s) end
   local miner=assert(loadfile("/miner.lua",nil,_ENV))
   local link={path=base,route="",action=cmd}
   if cmd=="status" then
@@ -349,7 +381,7 @@ local function localJob()
   miner(link)
   assert(checkpoint(base).mode=="cancelled","Check miner version")
 end
-if cmd=="status" or cmd=="cancel" then return localJob() end
+if cmd=="status" or cmd=="cancel" or cmd=="redock" then return localJob() end
 local function work(m)
   local route=m.route
   local dx,dy,dz={[0]=0,1,0,-1,0,0},{[0]=0,0,0,0,1,-1},{[0]=1,0,-1,0,0,0}
