@@ -88,6 +88,10 @@ Rednet carries commands and sorting requests. Inventory transfers use the wired 
 
 ### Recovery
 
+On the worker, run `fob status 1` to inspect the latest Miner checkpoint for FOB-01. If multiple origins appear, append the displayed save number to status or cancel. The surface `miner status` and `miner cancel` commands use a different save. A controller clear cannot cancel a local job.
+
+If the job is parked at the correct bay with the shared modem behind the turtle, choose whether to keep the existing progress. To abandon the parked job, run `fob cancel 1` locally. To keep it, leave it intact. After checking position and cargo, run `fob reviewed` only if the worker ticket is interrupted, then `fob worker`. On Central, use `orders mine 1 1 resume` for the saved bay job or issue a new order after cancellation. For an XYZ job use the original XYZ selector. Stop for inspection if the save shows an uncertain move or a position away from the origin.
+
 Run `orders fleet` before repeating a command. Check both turtles physically after interruption. The controller persists an outstanding operation and does not replay a placement or dig on restart. If a turtle stops off wire, recover it manually. Do not restart a job from an uncertain position. After checking nothing is running, `orders clear WORKER_ID` releases a stale controller record only. A worker parked at the same origin with a paused job can take `resume` after restarting `fob worker`. If a recovered item remains in attendant slot 1 after a blocked transfer, return the attendant to the modem facing the bay, free space and run `fob ship Scout-1` with the actual label, then `fob attendant`. A fresh bay needs a successful recovery before automated placement. These checks assume a trusted wired network.
 
 ## Scout check-ins
