@@ -1,4 +1,4 @@
--- ChristmasTurtles scout 0.11. Vertical shaft or level line.
+-- ChristmasTurtles scout 0.12. Vertical shaft or level line.
 -- The same program runs on the base computer and the mining turtle.
 local cmd,arg,extra,offset=...
 local protocol="ChristmasTurtles.scout.1"
@@ -336,6 +336,31 @@ local function dispatch(db,clock,scouts,remember,refresh,getState)
     assert(stored,"Need worker in chest 15 or active in this bay")
     bayOrder(op,"deploy")
   end
+  -- Only recover a confirmed empty worker. Never reissue its mining order.
+  local afterRestart=db and db.operation and db.operation.ticket
+  local readyAt={}
+  local function rejoin()
+    local op=db.operation
+    if not op then return end
+    local recovering=op.phase=="recover" and afterRestart==op.ticket
+    if not recovering and op.phase~="Mining" and op.phase~="Starting" and op.phase~="Unloading" then return end
+    local row=scouts[op.worker]
+    local bay=bays[op.attendant]
+    if not row or row.site~=op.site or row.label~=op.label or not bay or not recent(bay.time) then return end
+    local proof=readyAt[op.worker]
+    if not proof or proof.ticket~=op.ticket or not recent(proof.at) then return end
+    for _,r in ipairs(db.sites) do
+      if r.name==op.site and r.attendant==op.attendant and available(r) then
+        -- A new pickup needs a fresh ID check and empty-inventory reply.
+        afterRestart=nil
+        readyAt[op.worker]=nil
+        local nextTicket=math.max(clock(),op.ticket+1)
+        bayOrder({ticket=nextTicket,site=op.site,attendant=op.attendant,
+          worker=op.worker,label=op.label},"verify")
+        return
+      end
+    end
+  end
   local function handle(from,m)
     if from==0 and ({mine=true,recall=true,nearest=true,fleet=true,clear=true})[m.action] then
       local ok,err=pcall(begin,m)
@@ -345,8 +370,16 @@ local function dispatch(db,clock,scouts,remember,refresh,getState)
     local op=db.operation
     if m.kind=="bay" then
       bays[from]={time=clock(),calibrated=m.calibrated}
+      if op and op.phase=="recover" and from==op.attendant and
+          m.shipped==op.ticket and m.worker==op.worker then
+        workers[op.worker]=nil
+        remember(op.worker,op.label,nil)
+        finish(op,"Shipped to chest 15")
+      end
     elseif m.kind=="worker" then
       workers[from]=clock()
+      readyAt[from]=op and op.worker==from and op.ticket==m.ready and op.label==m.label
+        and {ticket=m.ready,at=clock()} or nil
       local r=scouts[from]
       if not r then remember(from,m.label,nil) end
       if op and from==op.worker and m.label==op.label and op.phase=="Booting" then
@@ -375,6 +408,7 @@ local function dispatch(db,clock,scouts,remember,refresh,getState)
     return true
   end
   return handle,function()
+    rejoin()
     if pendingAuto and clock()-pendingAuto.time>60000 then pendingAuto=nil end
     if pendingAuto and not db.operation and recent(workers[pendingAuto.worker]) then
       local r=db.sites[pendingAuto.index]
@@ -546,6 +580,35 @@ local function miningBridge(db)
   end
   return handle,linked,function(id) return not state.busy or state.scout==id end
 end
+-- Only wake IDs recorded at this controller, once per startup.
+local function wakeCrew(db)
+  if not db then return function()end end
+  local wanted={}
+  for _,r in ipairs(db.sites) do
+    if r.attendant then wanted[r.attendant]=true end
+  end
+  if db.operation then wanted[db.operation.worker]=true end
+  local start,prev
+  return function()
+    if not next(wanted) then return end
+    local now=os.epoch("utc")
+    start=start or now
+    if now-start>60000 or prev and now-prev<3000 then return end
+    prev=now
+    for _,n in ipairs(peripheral.getNames()) do
+      if peripheral.hasType(n,"turtle") then
+        local ok,id=pcall(peripheral.call,n,"getID")
+        if ok and wanted[id] then
+          local valid,on=pcall(peripheral.call,n,"isOn")
+          if valid and (on or pcall(peripheral.call,n,"turnOn")) then
+            if not on then print("Waking #"..id) end
+            wanted[id]=nil
+          end
+        end
+      end
+    end
+  end
+end
 local function base()
   local kit=(arg=="15" or arg==kitName) and not extra
   if kit then arg,extra=kitName,kitName end
@@ -616,12 +679,15 @@ local function base()
   local db
   if kit and os.getComputerID()==6 then
     db=readRegistry()
+    if db.operation then print("Saved operation",db.report) end
     if db.last then print("Saved",db.sites[db.last].name,coords(db.sites[db.last])) end
     if not db.origin then print("Set scout origin to save FOBs") end
   end
+  local wake=wakeCrew(db)
   local handle,linked,allowed=miningBridge(db)
   local scout,confirmed
   while not remote do
+    wake()
     local from,msg=rednet.receive(protocol,0.5)
     if kit and type(msg)=="table" and os.getComputerID()==6 then
       handle(from,msg)
