@@ -1,4 +1,6 @@
-# Scout 0.11 — forward dock field notes
+# Scout 0.12 — forward dock field notes
+
+See [automatic startup and recovery](startup/README.md) for Mining #6 and the two turtle roles.
 
 ## Wired mining operations
 
