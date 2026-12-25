@@ -1,4 +1,4 @@
--- ChristmasTurtles FOB 0.4. Wired bay operator and mining worker.
+-- ChristmasTurtles FOB 0.5. Wired bay operator and mining worker.
 local cmd,arg,choice=...
 local id=os.getComputerID()
 assert(turtle,"Use on a turtle")
@@ -302,8 +302,9 @@ local function checkpoint(base)
   end
   return latest
 end
-local function atOrigin(s)
-  return s and (s.mode=="park" or s.mode=="start") and not s.pending
+local function atOrigin(s,unloading)
+  return s and (s.mode=="park" or s.mode=="start" or (unloading and s.mode=="unload"))
+    and not s.pending
     and not s.vein and not s.recess and not s.light and s.a==0 and s.i==0
     and s.x==0 and s.y==0 and s.z==0 and s.face==0
 end
@@ -337,6 +338,9 @@ local function localJob()
   if cmd=="status" then
     miner(link)
     if atOrigin(s) then print("Parked. Resume or cancel here.")
+    elseif atOrigin(s,true) then
+      print("Unload pending. Check chests.")
+      print("Resume only in original FOB bay.")
     elseif s.mode~="done" and s.mode~="cancelled" then print("Inspect position. No dock cancel.") end
     return
   end
@@ -428,7 +432,13 @@ local function work(m)
     open=passage,protect=protect,travel=travel,docked=function()return port("back") end,
     provision=function()provision(#route) end,unload=function()transfer() end}
   if link.action=="resume" then
-    assert(atOrigin(checkpoint(link.path)),"Only resume parked jobs")
+    local s=assert(checkpoint(link.path),"No save at this origin. Check fob status")
+    -- The worker has already faced out and transferred its remaining cargo.
+    -- A remote XYZ unload would repeat the return journey from the bay.
+    if s.mode=="unload" and #route>0 then error("XYZ unload needs inspection") end
+    assert(atOrigin(s,#route==0),"Cannot resume "..tostring(s.mode)..". Check fob status")
+    port("back")
+    empty()
   end
   local miner=assert(loadfile("/miner.lua",nil,_ENV))
   local done,why=miner(link,table.unpack(m.job,2))
