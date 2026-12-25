@@ -1,4 +1,4 @@
--- ChristmasTurtles FOB 0.2. Wired bay operator and mining worker.
+-- ChristmasTurtles FOB 0.3. Wired bay operator and mining worker.
 local cmd,arg=...
 local id=os.getComputerID()
 assert(turtle,"Use on a turtle")
@@ -34,6 +34,26 @@ local function port(side)
   local m=peripheral.wrap(side)
   assert(m and m.getNameLocal and not m.isWireless(),"Need wired modem "..side)
   return assert(m.getNameLocal(),"Enable modem sharing")
+end
+-- A turtle may boot before its wired modem has attached to the network.
+local function waitForPort(bay)
+  local sides=bay and {"bottom"} or {"left","right","front","back"}
+  local waiting=false
+  while true do
+    for _,side in ipairs(sides) do
+      local ok,name=pcall(port,side)
+      if ok and name and pcall(rednet.open,side) then
+        if waiting then print("Reconnected",side,name) end
+        return
+      end
+    end
+    if not waiting then
+      print("Waiting for shared modem "..(bay and "below" or "beside worker"))
+      print("Ctrl+T for local shell")
+      waiting=true
+    end
+    sleep(2)
+  end
 end
 local function workerItem(v)
   return v and (v.name=="computercraft:turtle_normal" or v.name=="computercraft:turtle_advanced")
@@ -153,11 +173,18 @@ local function deploy(m)
   end)
 end
 local function runBay()
-  port("bottom")
-  rednet.open("bottom")
   local last,action=0,nil
+  local shipped,worker
+  if fs.exists("/ct-bay") then
+    local f=assert(fs.open("/ct-bay","r"))
+    local old,ticket,num=f.readAll():match("^(%d+) (%d+) (%d+)$")
+    f.close()
+    if tonumber(old)==id then shipped,worker=tonumber(ticket),tonumber(num) end
+  end
   while true do
-    send({kind="bay",calibrated=fs.exists("/ct-bay")})
+    waitForPort(true)
+    empty()
+    send({kind="bay",calibrated=fs.exists("/ct-bay"),shipped=shipped,worker=worker})
     local from,m=rednet.receive(protocol,3)
     if from==6 and type(m)=="table" and m.kind=="bayOrder" and (m.ticket>last or (m.ticket==last and (action=='deploy' or action=='verify') and m.action=='recover')) then
       last,action=m.ticket,m.action
@@ -167,7 +194,8 @@ local function runBay()
         elseif m.action=="recover" then
           recover(m.worker,m.label)
           local f=assert(fs.open("/ct-bay","w"))
-          f.write(tostring(id)); f.close()
+          f.write(("%d %.0f %d"):format(id,last,m.worker)); f.close()
+          shipped,worker=last,m.worker
         elseif m.action=="deploy" then
           assert(fs.exists("/ct-bay"),"Test bay first")
           deploy(m)
@@ -175,7 +203,13 @@ local function runBay()
       end)
       print(m.action,ok,err or "")
       send({kind="bayResult",ticket=last,ok=ok,detail=tostring(err or m.action)})
-      if not ok then return end
+      if not ok then
+        if not pcall(port,"bottom") or not pcall(empty) then
+          print("Check bay position and slots. Restart fob attendant")
+          return
+        end
+        print("Listening for a new order")
+      end
     end
   end
 end
@@ -351,21 +385,35 @@ local function work(m)
   assert(done,why or "Check Miner version or status")
 end
 
+local receipt="/ct-fob-worker"
+local function workerState()
+  if not fs.exists(receipt) then return 0,"idle" end
+  local f=assert(fs.open(receipt,"r"))
+  local line=f.readAll()
+  f.close()
+  local ticket,status=line:match("^(%d+) (%a+)$")
+  assert(ticket and (status=="running" or status=="ready" or status=="idle"),"Check "..receipt)
+  return tonumber(ticket),status
+end
+local function saveWorker(ticket,status)
+  local f=assert(fs.open(receipt,"w"))
+  f.write(("%.0f %s"):format(ticket,status))
+  f.close()
+end
 local function runWorker()
-  local found=false
-  for _,side in ipairs({"left","right","front","back"}) do
-    local p=peripheral.wrap(side)
-    if p and p.getNameLocal and not p.isWireless() then rednet.open(side);found=true end
-  end
-  assert(found,"Need FOB modem")
   local label=assert(os.getComputerLabel(),"Run fob install worker")
+  local last,status=workerState()
+  assert(status~="running","Interrupted work. Check position and cargo before fob reviewed")
   print("Worker #"..id,label)
-  local last=0
   while true do
-    send({kind="worker",label=label})
+    waitForPort(false)
+    local ready=status=="ready" and pcall(empty) and last or nil
+    send({kind="worker",label=label,ready=ready})
     local from,m=rednet.receive(protocol,3)
-    if from==6 and type(m)=="table" and m.kind=="workOrder" and m.ticket>last and m.label==label then
+    if from==6 and type(m)=="table" and m.kind=="workOrder" and type(m.ticket)=="number"
+        and m.ticket>last and m.label==label then
       last=m.ticket
+      saveWorker(last,"running")
       local ok,err=pcall(function()
         orient()
         transfer()
@@ -376,11 +424,27 @@ local function runWorker()
         end
         empty()
       end)
+      if ok then
+        status="ready"
+        saveWorker(last,status)
+      end
       print(ok and "Ready for recovery" or tostring(err))
       send({kind="workResult",ticket=last,ok=ok,detail=tostring(err or "ready")})
-      return
+      if not ok then
+        print("Check position and cargo before fob reviewed")
+        return
+      end
+      -- Stay available if the attendant could not pick us up.
     end
   end
+end
+if cmd=="reviewed" then
+  local last,status=workerState()
+  assert(status=="running","No interrupted ticket")
+  waitForPort(false)
+  saveWorker(last,"idle")
+  print("Previous ticket stopped. Use fob worker")
+  return
 end
 if cmd=="test" then
   local n=verify(assert(tonumber(arg),"fob test <worker ID>"))
