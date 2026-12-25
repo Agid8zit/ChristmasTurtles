@@ -1,5 +1,5 @@
--- ChristmasTurtles FOB 0.3. Wired bay operator and mining worker.
-local cmd,arg=...
+-- ChristmasTurtles FOB 0.4. Wired bay operator and mining worker.
+local cmd,arg,choice=...
 local id=os.getComputerID()
 assert(turtle,"Use on a turtle")
 local path="/startup/ct_fob.lua"
@@ -288,6 +288,64 @@ local function provision(n)
   end
   t.select(1)
 end
+local function checkpoint(base)
+  local latest
+  for _,ext in ipairs({"-a","-b"}) do
+    local path=base..ext
+    if fs.exists(path) then
+      local f=assert(fs.open(path,"r"))
+      local v=textutils.unserialize(f.readAll())
+      f.close()
+      assert(type(v)=="table" and type(v.seq)=="number","Check "..path)
+      if not latest or latest.seq<v.seq then latest=v end
+    end
+  end
+  return latest
+end
+local function atOrigin(s)
+  return s and (s.mode=="park" or s.mode=="start") and not s.pending
+    and not s.vein and not s.recess and not s.light and s.a==0 and s.i==0
+    and s.x==0 and s.y==0 and s.z==0 and s.face==0
+end
+local function localJob()
+  assert(arg and arg:match("^%d+$"),"fob "..cmd.." <site number> [save number]")
+  local prefix=("/ct-work-FOB-%02d-"):format(tonumber(arg))
+  local paths,seen={},{}
+  for _,name in ipairs(fs.list("/")) do
+    local base=("/"..name):match("^(.*)%-[ab]$")
+    if base and base:sub(1,#prefix)==prefix and not seen[base] then
+      paths[#paths+1]=base
+      seen[base]=true
+    end
+  end
+  table.sort(paths)
+  assert(#paths>0,"No FOB save here for site "..arg)
+  local index=choice and tonumber(choice) or nil
+  if #paths==1 and not choice then index=1 end
+  if not index or not paths[index] then
+    for i,base in ipairs(paths) do
+      print(i,base:sub(#prefix+1),checkpoint(base).mode)
+    end
+    print("Choose: fob status "..arg.." <number>")
+    return
+  end
+  local base=paths[index]
+  local s=assert(checkpoint(base))
+  print("FOB "..arg.." "..base:sub(#prefix+1))
+  local miner=assert(loadfile("/miner.lua",nil,_ENV))
+  local link={path=base,route="",action=cmd}
+  if cmd=="status" then
+    miner(link)
+    if atOrigin(s) then print("Parked. Resume or cancel here.")
+    elseif s.mode~="done" and s.mode~="cancelled" then print("Inspect position. No dock cancel.") end
+    return
+  end
+  assert(atOrigin(s),"Only cancel parked jobs. Check fob status "..arg)
+  port("back")
+  miner(link)
+  assert(checkpoint(base).mode=="cancelled","Check miner version")
+end
+if cmd=="status" or cmd=="cancel" then return localJob() end
 local function work(m)
   local route=m.route
   local dx,dy,dz={[0]=0,1,0,-1,0,0},{[0]=0,0,0,0,1,-1},{[0]=1,0,-1,0,0,0}
@@ -370,15 +428,7 @@ local function work(m)
     open=passage,protect=protect,travel=travel,docked=function()return port("back") end,
     provision=function()provision(#route) end,unload=function()transfer() end}
   if link.action=="resume" then
-    local latest
-    for _,ext in ipairs({"-a","-b"}) do
-      local path=link.path..ext
-      if fs.exists(path) then
-        local f=fs.open(path,"r");local v=textutils.unserialize(f.readAll());f.close()
-        if not latest or latest.seq<v.seq then latest=v end
-      end
-    end
-    assert(latest and (latest.mode=="park" or latest.mode=="start") and not latest.pending,"Only resume parked jobs")
+    assert(atOrigin(checkpoint(link.path)),"Only resume parked jobs")
   end
   local miner=assert(loadfile("/miner.lua",nil,_ENV))
   local done,why=miner(link,table.unpack(m.job,2))
