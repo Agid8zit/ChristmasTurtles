@@ -127,7 +127,7 @@ The controller accepts up to 20 waiting jobs. It starts one at a time on this sh
 
 - **Offline** means check wired connections, programs and loaded chunks. #5 waits for #4 in managed mode. A crew entry can go quiet during a long operation. Check the turtle before assuming a stall.
 - **Holding** waits for #4. **Assigned** waits for the selected turtle. **Releasing** waits for Storage to confirm the hold is clear. Restart missing programs on their original computers. A lost reply must never trigger a replacement order on another turtle.
-- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty11 worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
+- **Stopped** can mean some prerequisites already finished. Read the report and count stock before retrying. An interrupted worker with an unfinished ticket requires inspection of the turtle, output and furnace. Only after inspection run `crafty worker reviewed` and restart the worker. This reports the old job as stopped. It never repeats that job.
 - Keep /ct-orders on #5, /ct-sort-gate on #4 and /ct-craft-ticket on each turtle together with their original computer IDs. They prevent replay and preserve holds. An interrupted .tmp write requires inspection. Do not clear state or swap worker IDs to force a retry. If hardware is lost during an assignment, stop production and reconcile the order manually.
 
-No startup files are installed. Restart the respective commands after reboot. The touchscreen does not dispatch miners.
+See [automatic startup](startup/README.md) for local controller and turtle startup scripts. The touchscreen does not dispatch miners.
