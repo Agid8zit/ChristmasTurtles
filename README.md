@@ -2,7 +2,7 @@
 
 CC: Tweaked programs for the base computer and turtle crew.
 
-[Scout field notes](SCOUT.md) | [Rig field guide](RIG.md) | [Turtle Academy](ACADEMY.md) | [Crafty workshop](CRAFTY.md)
+[Automatic startup](startup/README.md) | [Scout field notes](SCOUT.md) | [Rig field guide](RIG.md) | [Turtle Academy](ACADEMY.md) | [Crafty workshop](CRAFTY.md)
 
 ## Mining turtle
 
